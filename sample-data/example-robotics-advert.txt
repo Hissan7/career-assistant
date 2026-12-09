@@ -1,0 +1,18 @@
+Graduate Robotics Engineer — Example Robotics Ltd (fictional sample advert)
+
+About the role
+Join our team building software for humanoid robots. You will work with engineers across perception, control and testing.
+
+Essential requirements
+- Degree in Computer Science, Artificial Intelligence, Robotics or a related subject
+- Programming experience in Python
+- Understanding of machine learning
+- Ability to work effectively in a team
+- Experience with C++
+
+Desirable
+- Experience with ROS 2
+- Familiarity with computer vision
+
+How to apply
+Submit your CV and a cover letter. Closing date not stated.
