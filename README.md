@@ -4,7 +4,7 @@ A local-first prototype for 6CCSAHAI Coursework 2 (Human-AI Interaction, KCL). I
 
 It is candidate-facing. It does not rank candidates, predict hiring outcomes or submit applications.
 
-> **Current mode: mock only.** All "AI" output comes from a deterministic, rule-based mock provider and synthetic fixtures. No external AI service is called, no API key is needed, and company information is illustrative, not verified. This is **not** the final GenAI deliverable: a real model and real sourced company research are pending lecturer approval (Phase D). See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+> **Current mode: mock only.** All "AI" output comes from a deterministic, rule-based mock provider and synthetic fixtures. No external AI service is called, no API key is needed, and company information is illustrative, not verified. This is **not** the final GenAI deliverable: a real model and real sourced company research are pending lecturer approval (Phase D).
 
 ## Prerequisites
 
