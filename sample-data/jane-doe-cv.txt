@@ -1,0 +1,25 @@
+Jane Doe
+London, UK | jane.doe@example.com
+
+PROFILE
+Recent Artificial Intelligence graduate with an interest in robotics and machine learning.
+
+EDUCATION
+BSc Artificial Intelligence, Example University, 2021 to 2024
+Final-year project: reinforcement learning for a simulated robot arm
+
+EXPERIENCE
+Student Ambassador, Example University, 2022 to 2024
+- Helped with organising open days for prospective students
+- Answered questions from visitors and their families
+
+CAREER BREAK
+2024 to 2025: Career break for family reasons
+
+PROJECTS
+- Worked on a group project using python and machine learning to classify plant images
+- I was part of a team of four that built a line-following robot for a university competition
+- Did a tutorial series on computer vision with OpenCV
+
+SKILLS
+Python, machine learning, Git, Linux, teamwork
