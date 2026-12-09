@@ -1,0 +1,179 @@
+// CareerAssist AI — local SQLite schema.
+// Structured payloads use Prisma Json fields (supported for SQLite since Prisma 6.2).
+// Ownership: every row hangs off a User via cascading foreign keys, so deleting an
+// Application (or User) removes all dependent data.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String        @id @default(cuid())
+  email        String        @unique
+  passwordHash String
+  createdAt    DateTime      @default(now())
+  sessions     Session[]
+  applications Application[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model Application {
+  id                String             @id @default(cuid())
+  userId            String
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company           String
+  role              String
+  applicationType   String
+  goals             String             @default("")
+  careerGapNote     String             @default("")
+  hoursPerWeek      Int                @default(5)
+  budget            String             @default("free")
+  examConstraints   Boolean            @default(false)
+  currentStage      Int                @default(1)
+  status            String             @default("draft")
+  deadline          DateTime?
+  isSample          Boolean            @default(false)
+  currentRevisionId String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  revisions         InputRevision[]
+  research          CompanyResearch?
+  chatMessages      ChatMessage[]
+  interviewAttempts InterviewAttempt[]
+
+  @@index([userId])
+}
+
+/// Immutable snapshot of the confirmed CV text and job advert.
+model InputRevision {
+  id            String          @id @default(cuid())
+  applicationId String
+  application   Application     @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  number        Int
+  cvText        String
+  jobAdvert     String
+  cvSections    Json
+  requirements  Json
+  /// Coverage + formatting advice + generation metadata, set by analysis.
+  analysis      Json?
+  createdAt     DateTime        @default(now())
+  suggestions   Suggestion[]
+  skillAnalysis SkillAnalysis?
+  pack          ApplicationPack?
+
+  @@unique([applicationId, number])
+}
+
+/// A reviewable proposal plus the user's decision (decision fields merged in to keep the schema small).
+model Suggestion {
+  id              String    @id @default(cuid())
+  revisionId      String
+  revision        InputRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  blockId         String
+  requirementIds  Json
+  originalText    String
+  suggestedText   String
+  reason          String
+  evidence        Json
+  groundingStatus String
+  groundingReason String
+  mode            String
+  provider        String
+  generatedAt     DateTime  @default(now())
+  status          String    @default("pending")
+  editedDraft     String?
+  approvedText    String?
+  decidedAt       DateTime?
+
+  @@index([revisionId])
+}
+
+model CompanyResearch {
+  id            String      @id @default(cuid())
+  applicationId String      @unique
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  company       String
+  role          String
+  data          Json
+  mode          String
+  provider      String
+  generatedAt   DateTime    @default(now())
+}
+
+model SkillAnalysis {
+  id          String        @id @default(cuid())
+  revisionId  String        @unique
+  revision    InputRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  gaps        Json
+  selectedIds Json
+  mode        String
+  provider    String
+  generatedAt DateTime      @default(now())
+}
+
+model ApplicationPack {
+  id                  String        @id @default(cuid())
+  revisionId          String        @unique
+  revision            InputRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  /// Fingerprint of the approved CV the cover letter was generated from.
+  snapshotFingerprint String?
+  coverLetter         String        @default("")
+  coverLetterMeta     Json?
+  checkedIds          Json
+  updatedAt           DateTime      @updatedAt
+}
+
+model ChatMessage {
+  id            String      @id @default(cuid())
+  applicationId String
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  role          String
+  content       String
+  meta          Json?
+  mode          String
+  createdAt     DateTime    @default(now())
+
+  @@index([applicationId])
+}
+
+model InterviewAttempt {
+  id            String      @id @default(cuid())
+  applicationId String
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  questionId    String
+  question      String
+  competency    String
+  answer        String?
+  feedback      Json?
+  mode          String
+  provider      String
+  createdAt     DateTime    @default(now())
+
+  @@index([applicationId])
+}
+
+/// Metadata-only study log. No user id, CV text, answers or other personal content.
+model StudyEvent {
+  id         String   @id @default(cuid())
+  sessionId  String
+  type       String
+  stage      Int?
+  status     String?
+  durationMs Int?
+  createdAt  DateTime @default(now())
+
+  @@index([sessionId])
+}
