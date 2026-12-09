@@ -1,1 +1,36 @@
-PROJECT_SPECIFICATION.md
+# dependencies
+/node_modules
+
+# next.js / build
+/.next/
+/out/
+/build
+*.tsbuildinfo
+next-env.d.ts
+
+# testing
+/coverage
+/test-results/
+/playwright-report/
+/playwright/.cache/
+
+# env files (only the example is committed)
+.env*
+!.env.example
+
+# local databases and journals
+prisma/*.db
+prisma/*.db-journal
+*.db
+*.db-journal
+
+# uploads, exports, logs
+/uploads/
+/exports/
+*.log
+npm-debug.log*
+
+# misc
+.DS_Store
+*.pem
+.vercel
