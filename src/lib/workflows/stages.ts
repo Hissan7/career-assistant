@@ -1,0 +1,179 @@
+import { z } from "zod";
+import { getProvider, type ChatContext } from "@/lib/ai/provider";
+import {
+  chatReplySchema,
+  companyInsightsSchema,
+  coverLetterSchema,
+  interviewFeedbackSchema,
+  interviewQuestionSchema,
+  skillGapSchema,
+  type Requirement,
+  type SkillGap,
+} from "@/lib/ai/schemas";
+import { prisma } from "@/lib/db";
+import { approvedFingerprint } from "@/lib/documents/merge";
+import { ApiError, LIMITS, notFound, withLock } from "@/lib/security/api";
+import { safeHttpUrl } from "@/lib/security/url";
+import { getOwned, type RevisionAnalysis } from "@/lib/workflows/applications";
+import { approvedCv } from "@/lib/workflows/review";
+
+// Stages 3–5 and chat. Each generation is an explicit user action, persisted with its
+// mode, provider and timestamp. Provider output is validated before it is saved.
+
+async function analysedRevision(userId: string, applicationId: string) {
+  const app = await getOwned(userId, applicationId);
+  const revision = app.currentRevisionId ? await prisma.inputRevision.findUnique({ where: { id: app.currentRevisionId } }) : null;
+  const analysis = revision?.analysis as RevisionAnalysis | null | undefined;
+  if (!revision || !analysis) throw new ApiError(409, "no_analysis", "Confirm your inputs and run the CV analysis in Step 1 first.");
+  return { app, revision, analysis, requirements: revision.requirements as Requirement[] };
+}
+
+/** Only company and role are sent; never the CV. */
+export async function generateResearch(userId: string, applicationId: string) {
+  const app = await getOwned(userId, applicationId);
+  if (!app.company || !app.role) throw new ApiError(409, "no_company", "Enter the company and role in Step 1 first.");
+  return withLock(`research:${applicationId}`, async () => {
+    const provider = getProvider();
+    const data = companyInsightsSchema.parse(await provider.researchCompany({ company: app.company, role: app.role, applicationType: app.applicationType }));
+    // Defence in depth: only http(s) source URLs are kept.
+    for (const s of data.sources) s.url = safeHttpUrl(s.url);
+    const sourceIds = new Set(data.sources.map((s) => s.id));
+    data.claims = data.claims.filter((c) => c.sourceIds.every((id) => sourceIds.has(id)));
+    const fields = { company: app.company, role: app.role, data: data as object, mode: provider.mode, provider: provider.name, generatedAt: new Date() };
+    await prisma.companyResearch.upsert({ where: { applicationId }, create: { applicationId, ...fields }, update: fields });
+  });
+}
+
+export async function generateSkills(userId: string, applicationId: string) {
+  const { revision, analysis, requirements } = await analysedRevision(userId, applicationId);
+  return withLock(`skills:${revision.id}`, async () => {
+    const provider = getProvider();
+    const gaps = z.array(skillGapSchema).parse(await provider.analyseSkillGaps({ requirements, coverage: analysis.coverage }));
+    const valid = gaps.filter((g) => requirements.some((r) => r.id === g.requirementId));
+    const fields = { gaps: valid as object[], mode: provider.mode, provider: provider.name, generatedAt: new Date() };
+    await prisma.skillAnalysis.upsert({ where: { revisionId: revision.id }, create: { revisionId: revision.id, selectedIds: [], ...fields }, update: fields });
+  });
+}
+
+export const skillsPatchSchema = z.object({
+  selectedIds: z.array(z.string().max(120)).max(50).optional(),
+  hoursPerWeek: z.number().int().min(0).max(60).optional(),
+  budget: z.enum(["free", "low", "any"]).optional(),
+  examConstraints: z.boolean().optional(),
+});
+
+export async function saveSkills(userId: string, applicationId: string, input: z.infer<typeof skillsPatchSchema>) {
+  const app = await getOwned(userId, applicationId);
+  const { selectedIds, ...prefs } = input;
+  if (Object.keys(prefs).length) await prisma.application.update({ where: { id: app.id }, data: prefs });
+  if (selectedIds) {
+    const analysis = app.currentRevisionId ? await prisma.skillAnalysis.findUnique({ where: { revisionId: app.currentRevisionId } }) : null;
+    if (!analysis) throw new ApiError(409, "no_skills", "Generate the skill analysis first.");
+    const known = new Set((analysis.gaps as unknown as SkillGap[]).flatMap((g) => g.recommendations.map((r) => r.id)));
+    await prisma.skillAnalysis.update({ where: { id: analysis.id }, data: { selectedIds: selectedIds.filter((id) => known.has(id)) } });
+  }
+}
+
+export async function generateCoverLetter(userId: string, applicationId: string) {
+  const { app, revision, analysis, requirements } = await analysedRevision(userId, applicationId);
+  return withLock(`letter:${revision.id}`, async () => {
+    const { approved } = await approvedCv(userId, applicationId);
+    const suggestions = await prisma.suggestion.findMany({ where: { revisionId: revision.id } });
+    const provider = getProvider();
+    const letter = coverLetterSchema.parse(
+      await provider.generateCoverLetter({ company: app.company, role: app.role, applicationType: app.applicationType, requirements, coverage: analysis.coverage, approvedSections: approved }),
+    );
+    const meta = { warnings: letter.warnings, evidenceNotes: letter.evidenceNotes, mode: provider.mode, provider: provider.name, generatedAt: new Date().toISOString() };
+    const fields = { coverLetter: letter.text, coverLetterMeta: meta, snapshotFingerprint: approvedFingerprint(suggestions) };
+    await prisma.applicationPack.upsert({ where: { revisionId: revision.id }, create: { revisionId: revision.id, checkedIds: [], ...fields }, update: fields });
+  });
+}
+
+export const packPatchSchema = z.object({
+  coverLetter: z.string().max(LIMITS.coverLetterChars, "The cover letter is too long.").optional(),
+  checkedIds: z.array(z.string().max(160)).max(100).optional(),
+});
+
+export async function savePack(userId: string, applicationId: string, input: z.infer<typeof packPatchSchema>) {
+  const app = await getOwned(userId, applicationId);
+  if (!app.currentRevisionId) throw new ApiError(409, "no_inputs", "Confirm your inputs first.");
+  const revisionId = app.currentRevisionId;
+  await prisma.applicationPack.upsert({
+    where: { revisionId },
+    create: { revisionId, coverLetter: input.coverLetter ?? "", checkedIds: input.checkedIds ?? [] },
+    update: input,
+  });
+}
+
+export async function generateQuestion(userId: string, applicationId: string) {
+  const { app, analysis, requirements } = await analysedRevision(userId, applicationId);
+  const previous = await prisma.interviewAttempt.findMany({ where: { applicationId }, select: { questionId: true } });
+  const provider = getProvider();
+  const q = interviewQuestionSchema.parse(
+    await provider.generateInterviewQuestion({ company: app.company, role: app.role, requirements, coverage: analysis.coverage, previousQuestionIds: previous.map((p) => p.questionId) }),
+  );
+  return prisma.interviewAttempt.create({ data: { applicationId, ...q, mode: provider.mode, provider: provider.name } });
+}
+
+export const answerSchema = z.object({
+  attemptId: z.string(),
+  answer: z.string().trim().min(1, "Write an answer first.").max(LIMITS.answerChars, "Answers are limited to 5,000 characters."),
+});
+
+export async function giveFeedback(userId: string, applicationId: string, input: z.infer<typeof answerSchema>) {
+  await getOwned(userId, applicationId);
+  const attempt = await prisma.interviewAttempt.findFirst({ where: { id: input.attemptId, applicationId } });
+  if (!attempt) throw notFound();
+  const provider = getProvider();
+  const feedback = interviewFeedbackSchema.parse(
+    await provider.provideInterviewFeedback({ question: { questionId: attempt.questionId, question: attempt.question, competency: attempt.competency }, answer: input.answer }),
+  );
+  return prisma.interviewAttempt.update({ where: { id: attempt.id }, data: { answer: input.answer, feedback } });
+}
+
+export const chatSchema = z.object({
+  message: z.string().trim().min(1).max(LIMITS.chatChars, "Messages are limited to 2,000 characters."),
+  stage: z.number().int().min(1).max(5),
+});
+
+/** Chat gets only this application's context, resolved on the server. It cannot change any state except the chat log. */
+export async function chat(userId: string, applicationId: string, input: z.infer<typeof chatSchema>) {
+  const app = await getOwned(userId, applicationId);
+  const revision = app.currentRevisionId
+    ? await prisma.inputRevision.findUnique({ where: { id: app.currentRevisionId }, include: { suggestions: true } })
+    : null;
+  const research = await prisma.companyResearch.findUnique({ where: { applicationId } });
+  const analysis = revision?.analysis as RevisionAnalysis | null | undefined;
+  const suggestions = revision?.suggestions ?? [];
+  const insights = research ? companyInsightsSchema.parse(research.data) : null;
+  const context: ChatContext = {
+    company: app.company,
+    role: app.role,
+    stage: input.stage,
+    hasInputs: Boolean(revision),
+    counts: {
+      pending: suggestions.filter((s) => s.status === "pending").length,
+      accepted: suggestions.filter((s) => s.status === "accepted").length,
+      rejected: suggestions.filter((s) => s.status === "rejected").length,
+    },
+    suggestions: suggestions.map((s) => ({ id: s.id, reason: s.reason, requirementIds: s.requirementIds as string[], status: s.status })),
+    requirements: ((revision?.requirements ?? []) as Requirement[]).map((r) => ({
+      ...r,
+      status: analysis?.coverage.find((c) => c.requirementId === r.id)?.status ?? "unknown",
+    })),
+    research: insights && { stages: insights.stages.map((s) => s.name), sourceTypes: insights.sources.map((s) => s.type), isGeneric: insights.isGeneric },
+  };
+  const history = (await prisma.chatMessage.findMany({ where: { applicationId }, orderBy: { createdAt: "desc" }, take: LIMITS.chatHistory }))
+    .reverse()
+    .map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
+
+  const provider = getProvider();
+  const reply = chatReplySchema.parse(await provider.chat({ message: input.message, history, context }));
+  const now = Date.now();
+  await prisma.$transaction([
+    prisma.chatMessage.create({ data: { applicationId, role: "user", content: input.message, mode: provider.mode, createdAt: new Date(now) } }),
+    prisma.chatMessage.create({
+      data: { applicationId, role: "assistant", content: reply.reply, meta: { references: reply.references, limitations: reply.limitations }, mode: provider.mode, createdAt: new Date(now + 1) },
+    }),
+  ]);
+}
