@@ -4,7 +4,7 @@ A local-first prototype for 6CCSAHAI Coursework 2 (Human-AI Interaction, KCL). I
 
 It is candidate-facing. It does not rank candidates, predict hiring outcomes or submit applications.
 
-> **Current mode: mock only.** All "AI" output comes from a deterministic, rule-based mock provider and synthetic fixtures. No external AI service is called, no API key is needed, and company information is illustrative, not verified. This is **not** the final GenAI deliverable: a real model and real sourced company research are pending lecturer approval (Phase D).
+> **Current mode: mock, with an optional live chat.** CV review, company overview, skills, cover letter and interview output come from a deterministic, rule-based mock provider and synthetic fixtures; company information is illustrative, not verified. The **assistant chat** can use OpenAI (`CHAT_PROVIDER=openai`); otherwise it is rule-based too, and no API key is needed.
 
 ## Prerequisites
 
@@ -29,12 +29,14 @@ The dev server listens on localhost. Don't expose it publicly.
 
 | Variable | Purpose |
 |---|---|
-| `AI_PROVIDER` | `mock` (default, the only working option). `openai` is a placeholder that **fails with a clear error**; it never falls back to mock. |
+| `AI_PROVIDER` | `mock` (default, the only working option for the five steps). Any other value **fails with a clear error**; it never falls back to mock. |
+| `CHAT_PROVIDER` | `mock` (default) or `openai` for a live assistant chat. With `openai` and no key, chat fails with a clear error instead of falling back. |
+| `OPENAI_MODEL` | Model for the live chat (default `gpt-4.1-mini`; any model with Structured Outputs in the Responses API works). |
 | `DATABASE_URL` | Local SQLite file, relative to `prisma/` (default `file:./dev.db`). |
 | `AUTH_SECRET` | ≥ 32 random characters; used to HMAC session tokens. The app refuses to start sessions without it. |
 | `STUDY_LOGGING` | `on`/`off`. Metadata-only study events (see below). The app works normally when off. |
 | `STUDY_EXPORT_ENABLED` | `true` lets a signed-in facilitator download events as CSV from `/api/study/export`. Default `false`. |
-| `OPENAI_API_KEY` | Not used in this milestone. Leave blank. |
+| `OPENAI_API_KEY` | Your OpenAI key, used only when `CHAT_PROVIDER=openai`. Server-side only; never sent to the browser or logged. |
 
 ## Sample workflow (study tasks T1–T5)
 
@@ -71,6 +73,7 @@ Other synthetic files in `sample-data/` cover red-team cases: `malicious-cv.txt`
 - **Delete** an application from the applications list to remove it and all its data (revisions, suggestions, research, letter, chat, interview answers). `npm run db:reset` wipes everything.
 - Study events record only an allowlisted event type, step number, short status code and duration, under a random per-browser session ID. No CV text, answers, names, emails or user IDs. "Clear my study session" (applications page) deletes them for that browser.
 - Server logs contain only a request ID, route and error type — never request bodies.
+- **Live chat (`CHAT_PROVIDER=openai`)** sends your chat message, the last 20 live chat messages and a summary of the application (company, role, job requirements, suggestion reasons and statuses, hiring-stage names) to OpenAI's Responses API with `store: false`. Your CV text is not sent. The chat panel asks for agreement before the first message, every live reply is labelled "OpenAI", and replies are validated against a strict schema. Chat cannot change application state. Each user is limited to 30 live messages per 10 minutes.
 - Uploads: PDF, DOCX or TXT up to 5 MB; file signatures are checked; DOCX decompression bombs are refused; no OCR (scanned PDFs get a "paste your text" message). Text limits: CV 50,000 and advert 20,000 characters — longer input is refused, not silently truncated.
 
 ## Architecture
@@ -80,7 +83,7 @@ Single Next.js 16 App Router project (TypeScript strict, React 19, Tailwind 4, L
 ```
 src/app/                 pages (landing, (auth), applications, five-step workspace) and /api route handlers
 src/components/          UI primitives, trust panel, workspace steps, chat panel, study tracking
-src/lib/ai/              provider interface + factory, Zod contracts, mock provider + fixtures, prompt templates (unused until Phase D)
+src/lib/ai/              provider interface + factory, Zod contracts, mock provider + fixtures, prompt templates, OpenAI chat adapter
 src/lib/documents/       CV/advert structuring, approved-only merge, upload parsing, DOCX export
 src/lib/workflows/       server workflows: applications, review (inputs/analysis/decisions), stages 3–5, grounding, checklist, skill filtering
 src/lib/auth/            local accounts, bcrypt hashing, HMAC'd DB sessions
@@ -93,14 +96,41 @@ tests/                   unit, integration (route handlers + temp DB), e2e (Play
 
 Request flow: UI → authenticated route handler → workflow (ownership check, validation) → `AIProvider` (mock) → Zod validation → deterministic grounding checks → SQLite. Decisions (accept/reject/edit/undo) are plain server state with no model calls. The browser never talks to a model.
 
-## Future real AI configuration (pending — do not use yet)
+## Live AI configuration
 
-Phase D is on hold until the lecturer confirms allowed providers, credits, data handling and deployment. When approved: implement a live provider class behind `AIProvider` in `src/lib/ai/provider.ts` using the templates in `src/lib/ai/prompts/`, keep the server-side key in `.env`, show a consent notice before any content leaves the machine, add real source retrieval for Step 3, and re-run the red-team tests against the real model. Until then `AI_PROVIDER=openai` deliberately returns a "provider unavailable" error.
+The assistant chat uses OpenAI when `.env` has `CHAT_PROVIDER=openai` and `OPENAI_API_KEY` set (restart `npm run dev` after editing). The adapter is `src/lib/ai/openai.ts`: Responses API, Structured Outputs (strict JSON schema), the shared prompt from `src/lib/ai/prompts/`, a 30 s timeout and one retry. Tests stub `fetch`; they never call OpenAI. The other steps stay on the mock provider: moving them to a live model would also need real source retrieval for Step 3 and a re-run of the red-team tests.
+
+## Deploying to Vercel
+
+Vercel can't keep a SQLite file, so the hosted app uses [Turso](https://turso.tech) (hosted SQLite) through Prisma's libSQL adapter. The schema and migrations are the same; local development and tests keep using the plain file.
+
+1. **Turso:** create a free account and a database (a London or EU region is closest). Copy its URL (`libsql://…`) and create an auth token.
+2. **Create the tables** (run locally, once, and again after any new migration):
+   `TURSO_DATABASE_URL=libsql://… TURSO_AUTH_TOKEN=… npm run db:turso`
+   Prisma Migrate can't connect to Turso, so `prisma/turso-migrate.mts` applies each SQL file in `prisma/migrations` once, in order.
+3. **Vercel:** import the GitHub repository (framework: Next.js; defaults are fine) and add these environment variables:
+
+| Variable | Value |
+|---|---|
+| `TURSO_DATABASE_URL` | the `libsql://…` URL |
+| `TURSO_AUTH_TOKEN` | the Turso token |
+| `AUTH_SECRET` | a new random value (generate it as in Setup; don't reuse your local one) |
+| `AI_PROVIDER` | `mock` |
+| `CHAT_PROVIDER` | `openai` (or `mock`) |
+| `OPENAI_API_KEY` | the OpenAI key |
+| `OPENAI_MODEL` | `gpt-4.1-mini` |
+| `STUDY_LOGGING` | `on` |
+| `STUDY_EXPORT_ENABLED` | `false` |
+
+4. Deploy. The demo account is not created on the hosted app: register a new account there.
+
+Notes: anyone with the link can register and use the live chat. The per-user chat limit (30 messages per 10 minutes) is kept in memory, so on Vercel it is per server instance, not global: set a monthly budget limit on the OpenAI project as the real cap on spending. Uploaded files are still parsed in memory and never stored.
 
 ## Troubleshooting
 
 - **"AUTH_SECRET is missing or too short"** — set `AUTH_SECRET` in `.env` (see Setup) and restart.
 - **Prisma "table does not exist"** — run `npm run db:migrate`.
+- **Chat says "The assistant couldn't reply just now"** — the OpenAI call failed (bad or missing credit on the key, wrong `OPENAI_MODEL`, or a timeout). The server log shows the HTTP status only.
 - **Port 3000 in use** — `npm run dev -- -p 3001`.
 - **e2e fails to start** — run `npx playwright install chromium`; make sure port 3100 is free.
 - **A PDF gives "No readable text"** — it is probably scanned (an image). Paste the CV text instead.
