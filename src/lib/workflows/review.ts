@@ -50,7 +50,7 @@ export async function confirmInputs(userId: string, applicationId: string, input
   return { revisionId: revision.id, number: revision.number, changed: true, warnings };
 }
 
-async function currentRevision(userId: string, applicationId: string, revisionId: string) {
+export async function currentRevision(userId: string, applicationId: string, revisionId: string) {
   const app = await getOwned(userId, applicationId);
   if (app.currentRevisionId !== revisionId)
     throw new ApiError(409, "stale_revision", "Your inputs have changed since this was loaded. Reload to continue with the latest version.");
@@ -151,7 +151,7 @@ export async function approvedCv(userId: string, applicationId: string) {
   const sections = revision.cvSections as CvSection[];
   try {
     const approved = applyApproved(sections, revision.suggestions);
-    return { app, revision, original: sections, approved, approvedText: renderCvText(approved) };
+    return { app, revision, approved, approvedText: renderCvText(approved) };
   } catch (err) {
     if (err instanceof MergeError) throw new ApiError(409, "conflict", err.message);
     throw err;

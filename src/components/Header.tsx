@@ -14,7 +14,7 @@ export function Header({ email }: { email?: string }) {
           <span className="text-xs font-normal text-slate-500">prototype</span>
         </Link>
         <span
-          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${mode.mock ? "bg-violet-50 text-violet-800 ring-violet-200" : "bg-red-50 text-red-800 ring-red-200"}`}
+          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${!mode.mock ? "bg-red-50 text-red-800 ring-red-200" : mode.chatLive ? "bg-amber-50 text-amber-900 ring-amber-300" : "bg-violet-50 text-violet-800 ring-violet-200"}`}
         >
           <FlaskConical className="h-3.5 w-3.5" aria-hidden />
           {mode.label}

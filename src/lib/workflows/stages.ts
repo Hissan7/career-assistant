@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { getProvider, type ChatContext } from "@/lib/ai/provider";
+import { getChatProvider, getProvider, type ChatContext } from "@/lib/ai/provider";
 import {
   chatReplySchema,
   companyInsightsSchema,
@@ -12,10 +12,10 @@ import {
 } from "@/lib/ai/schemas";
 import { prisma } from "@/lib/db";
 import { approvedFingerprint } from "@/lib/documents/merge";
-import { ApiError, LIMITS, notFound, withLock } from "@/lib/security/api";
+import { ApiError, LIMITS, notFound, rateLimit, withLock } from "@/lib/security/api";
 import { safeHttpUrl } from "@/lib/security/url";
 import { getOwned, type RevisionAnalysis } from "@/lib/workflows/applications";
-import { approvedCv } from "@/lib/workflows/review";
+import { approvedCv, currentRevision } from "@/lib/workflows/review";
 
 // Stages 3–5 and chat. Each generation is an explicit user action, persisted with its
 // mode, provider and timestamp. Provider output is validated before it is saved.
@@ -56,6 +56,7 @@ export async function generateSkills(userId: string, applicationId: string) {
 }
 
 export const skillsPatchSchema = z.object({
+  revisionId: z.string(),
   selectedIds: z.array(z.string().max(120)).max(50).optional(),
   hoursPerWeek: z.number().int().min(0).max(60).optional(),
   budget: z.enum(["free", "low", "any"]).optional(),
@@ -63,11 +64,11 @@ export const skillsPatchSchema = z.object({
 });
 
 export async function saveSkills(userId: string, applicationId: string, input: z.infer<typeof skillsPatchSchema>) {
-  const app = await getOwned(userId, applicationId);
-  const { selectedIds, ...prefs } = input;
+  const { selectedIds, revisionId, ...prefs } = input;
+  const { app, revision } = await currentRevision(userId, applicationId, revisionId);
   if (Object.keys(prefs).length) await prisma.application.update({ where: { id: app.id }, data: prefs });
   if (selectedIds) {
-    const analysis = app.currentRevisionId ? await prisma.skillAnalysis.findUnique({ where: { revisionId: app.currentRevisionId } }) : null;
+    const analysis = await prisma.skillAnalysis.findUnique({ where: { revisionId: revision.id } });
     if (!analysis) throw new ApiError(409, "no_skills", "Generate the skill analysis first.");
     const known = new Set((analysis.gaps as unknown as SkillGap[]).flatMap((g) => g.recommendations.map((r) => r.id)));
     await prisma.skillAnalysis.update({ where: { id: analysis.id }, data: { selectedIds: selectedIds.filter((id) => known.has(id)) } });
@@ -77,42 +78,43 @@ export async function saveSkills(userId: string, applicationId: string, input: z
 export async function generateCoverLetter(userId: string, applicationId: string) {
   const { app, revision, analysis, requirements } = await analysedRevision(userId, applicationId);
   return withLock(`letter:${revision.id}`, async () => {
-    const { approved } = await approvedCv(userId, applicationId);
-    const suggestions = await prisma.suggestion.findMany({ where: { revisionId: revision.id } });
+    const { approved, revision: withSuggestions } = await approvedCv(userId, applicationId);
     const provider = getProvider();
     const letter = coverLetterSchema.parse(
       await provider.generateCoverLetter({ company: app.company, role: app.role, applicationType: app.applicationType, requirements, coverage: analysis.coverage, approvedSections: approved }),
     );
     const meta = { warnings: letter.warnings, evidenceNotes: letter.evidenceNotes, mode: provider.mode, provider: provider.name, generatedAt: new Date().toISOString() };
-    const fields = { coverLetter: letter.text, coverLetterMeta: meta, snapshotFingerprint: approvedFingerprint(suggestions) };
+    const fields = { coverLetter: letter.text, coverLetterMeta: meta, snapshotFingerprint: approvedFingerprint(withSuggestions.suggestions) };
     await prisma.applicationPack.upsert({ where: { revisionId: revision.id }, create: { revisionId: revision.id, checkedIds: [], ...fields }, update: fields });
   });
 }
 
 export const packPatchSchema = z.object({
+  revisionId: z.string(),
   coverLetter: z.string().max(LIMITS.coverLetterChars, "The cover letter is too long.").optional(),
   checkedIds: z.array(z.string().max(160)).max(100).optional(),
 });
 
 export async function savePack(userId: string, applicationId: string, input: z.infer<typeof packPatchSchema>) {
-  const app = await getOwned(userId, applicationId);
-  if (!app.currentRevisionId) throw new ApiError(409, "no_inputs", "Confirm your inputs first.");
-  const revisionId = app.currentRevisionId;
+  const { revisionId, ...fields } = input;
+  await currentRevision(userId, applicationId, revisionId);
   await prisma.applicationPack.upsert({
     where: { revisionId },
-    create: { revisionId, coverLetter: input.coverLetter ?? "", checkedIds: input.checkedIds ?? [] },
-    update: input,
+    create: { revisionId, coverLetter: fields.coverLetter ?? "", checkedIds: fields.checkedIds ?? [] },
+    update: fields,
   });
 }
 
 export async function generateQuestion(userId: string, applicationId: string) {
   const { app, analysis, requirements } = await analysedRevision(userId, applicationId);
-  const previous = await prisma.interviewAttempt.findMany({ where: { applicationId }, select: { questionId: true } });
-  const provider = getProvider();
-  const q = interviewQuestionSchema.parse(
-    await provider.generateInterviewQuestion({ company: app.company, role: app.role, requirements, coverage: analysis.coverage, previousQuestionIds: previous.map((p) => p.questionId) }),
-  );
-  return prisma.interviewAttempt.create({ data: { applicationId, ...q, mode: provider.mode, provider: provider.name } });
+  return withLock(`question:${applicationId}`, async () => {
+    const previous = await prisma.interviewAttempt.findMany({ where: { applicationId }, select: { questionId: true } });
+    const provider = getProvider();
+    const q = interviewQuestionSchema.parse(
+      await provider.generateInterviewQuestion({ company: app.company, role: app.role, requirements, coverage: analysis.coverage, previousQuestionIds: previous.map((p) => p.questionId) }),
+    );
+    return prisma.interviewAttempt.create({ data: { applicationId, ...q, mode: provider.mode, provider: provider.name } });
+  });
 }
 
 export const answerSchema = z.object({
@@ -163,12 +165,18 @@ export async function chat(userId: string, applicationId: string, input: z.infer
     })),
     research: insights && { stages: insights.stages.map((s) => s.name), sourceTypes: insights.sources.map((s) => s.type), isGeneric: insights.isGeneric },
   };
-  const history = (await prisma.chatMessage.findMany({ where: { applicationId }, orderBy: { createdAt: "desc" }, take: LIMITS.chatHistory }))
+  const provider = getChatProvider();
+  // Each live message costs money: cap it per user (shortcut: per-process limit, as for logins).
+  if (provider.mode === "live") rateLimit(`chat:${userId}`, 30, 10 * 60_000);
+  // History from the same mode only, so mock replies are never passed off as live context.
+  const history = (await prisma.chatMessage.findMany({ where: { applicationId, mode: provider.mode }, orderBy: { createdAt: "desc" }, take: LIMITS.chatHistory }))
     .reverse()
     .map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
 
-  const provider = getProvider();
   const reply = chatReplySchema.parse(await provider.chat({ message: input.message, history, context }));
+  // Keep only references to things that exist in this application.
+  const known = new Set([...context.suggestions.map((s) => s.id), ...context.requirements.map((r) => r.id), "1", "2", "3", "4", "5"]);
+  reply.references = reply.references.filter((r) => known.has(r.id));
   const now = Date.now();
   await prisma.$transaction([
     prisma.chatMessage.create({ data: { applicationId, role: "user", content: input.message, mode: provider.mode, createdAt: new Date(now) } }),
