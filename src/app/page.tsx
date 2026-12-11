@@ -1,3 +1,4 @@
+import { modeLabel } from "@/lib/mode";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Header } from "@/components/Header";
@@ -40,7 +41,7 @@ export default async function Home() {
           </ol>
         </section>
         <p className="text-sm text-slate-600">
-          This prototype runs entirely on this computer. Accounts are local, no email verification is needed, and in mock mode nothing is sent to an external AI service.
+          This is a student prototype. Accounts need no email verification, and in mock mode nothing is sent to an external AI service.{modeLabel().chatLive && " The assistant chat is the exception: it uses OpenAI and asks before sending anything."}
           You can use the built-in sample CV instead of your own.
         </p>
       </main>

@@ -103,7 +103,7 @@ export function ApplicationList({ initial }: { initial: Item[] }) {
         <summary className="cursor-pointer font-medium">Privacy and study data</summary>
         <div className="mt-2 space-y-2 text-slate-700">
           <p>
-            Your CV text, job advert and decisions are stored only in the local database on this computer. Uploaded files are read in memory and not stored. Deleting an
+            Your CV text, job advert and decisions are stored only in this app&apos;s database. Uploaded files are read in memory and not stored. Deleting an
             application removes all of its data.
           </p>
           <p>
