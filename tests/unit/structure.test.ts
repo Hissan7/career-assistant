@@ -13,6 +13,15 @@ describe("structureCv", () => {
     expect(structureCv(fixture("jane-doe-cv.txt"))).toEqual(sections);
   });
 
+  it("keeps a name written in capitals and the contact line in the protected header", () => {
+    const s = structureCv("JANE DOE\njane@example.com | 07700 900000\nEDUCATION\nBSc Computer Science\nRESEARCH PROJECTS\nRobot arm");
+    expect(s.map((x) => [x.id, x.blocks.map((b) => b.id)])).toEqual([
+      ["header", ["header-1", "header-2"]],
+      ["education", ["education-1"]],
+      ["research-projects", ["research-projects-1"]],
+    ]);
+  });
+
   it("round-trips text through renderCvText", () => {
     const text = renderCvText(sections);
     expect(text).toContain("PROJECTS\n- Worked on a group project");

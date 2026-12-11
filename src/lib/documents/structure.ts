@@ -25,7 +25,8 @@ export function structureCv(text: string): CvSection[] {
   const used = new Set(["header"]);
   for (const raw of text.split(/\r?\n/)) {
     if (!raw.trim()) continue;
-    if (isHeading(raw)) {
+    // Before the first section only known headings count, so a name in capitals stays in the protected header.
+    if (isHeading(raw) && (sections.length > 1 || KNOWN_HEADINGS.test(raw.trim().replace(/:$/, "")))) {
       let id = slug(raw.trim().replace(/:$/, ""));
       while (used.has(id)) id += "-x";
       used.add(id);

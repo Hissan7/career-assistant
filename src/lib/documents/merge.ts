@@ -15,7 +15,7 @@ export interface DecisionLike {
 
 export class MergeError extends Error {}
 
-export function approvedReplacements(sections: CvSection[], suggestions: DecisionLike[]): Map<string, string> {
+function approvedReplacements(sections: CvSection[], suggestions: DecisionLike[]): Map<string, string> {
   const blocks = new Map(allBlocks(sections).map((b) => [b.id, b.text]));
   const out = new Map<string, string>();
   for (const s of suggestions) {

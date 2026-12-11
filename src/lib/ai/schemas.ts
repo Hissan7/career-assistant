@@ -9,12 +9,6 @@ const id = z.string().trim().min(1).max(80);
 export const modeSchema = z.enum(["mock", "live"]);
 export type Mode = z.infer<typeof modeSchema>;
 
-export const generationMetaSchema = z.object({
-  mode: modeSchema,
-  provider: z.string().min(1).max(40),
-  generatedAt: z.string(),
-});
-export type GenerationMeta = z.infer<typeof generationMetaSchema>;
 
 // ---- CV structure and requirements (deterministic, server-owned) ----
 

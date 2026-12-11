@@ -24,7 +24,7 @@ export function buildChecklist(input: {
     {
       id: "deadline",
       text: input.deadline
-        ? `Submit before your deadline: ${input.deadline.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}`
+        ? `Submit before your deadline: ${input.deadline.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}`
         : "Deadline unknown — check the advert or employer's site",
       source: "general",
     },
