@@ -40,7 +40,7 @@ The dev server listens on localhost. Don't expose it publicly.
 
 ## Sample workflow (study tasks T1–T5)
 
-1. Register a local account (any email; nothing is sent) or sign in as the seeded demo account `demo@example.com` / `demo-password`.
+1. Register an account (any email; nothing is sent). Locally you can also sign in as the seeded demo account `demo@example.com` / `demo-password`; it does not exist on the hosted app.
 2. **Try sample application** → the fictional CV (Jane Doe) and advert (Example Robotics Ltd) are prefilled. Check the text and **Confirm and analyse**. Progress shows the two real pipeline requests.
 3. **Step 2:** accept one suggestion, reject one, edit one (save a draft, then approve it), open **Why?** to see the reason, job requirement and exact CV evidence.
 4. **Step 3:** **Show hiring process** → stages with Official/Anecdotal labels, "Date unknown", a conflicting claim, and generic tips kept separate. Any other company gets a generic process with unknown stages.

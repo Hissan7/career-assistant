@@ -4,7 +4,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "CareerAssist AI",
-  description: "Local prototype: prepare a job application with evidence-grounded, user-approved suggestions.",
+  description: "Prepare a job application with evidence-grounded, user-approved suggestions.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

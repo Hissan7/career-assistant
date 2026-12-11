@@ -21,7 +21,7 @@ export default async function Home() {
           </p>
           <div className="flex flex-wrap gap-3">
             <Link href="/register" className="rounded-md bg-indigo-700 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-800">
-              Create a local account
+              Create an account
             </Link>
             <Link href="/login" className="rounded-md bg-white px-4 py-2 text-sm font-medium text-slate-800 ring-1 ring-inset ring-slate-300 hover:bg-slate-50">
               Sign in
@@ -41,7 +41,7 @@ export default async function Home() {
           </ol>
         </section>
         <p className="text-sm text-slate-600">
-          This is a student prototype. Accounts need no email verification, and in mock mode nothing is sent to an external AI service.{modeLabel().chatLive && " The assistant chat is the exception: it uses OpenAI and asks before sending anything."}
+          This is a student prototype. Accounts need no email verification. The five steps use rule-based example outputs, so your CV is not sent to an external AI service.{modeLabel().chatLive && " The assistant chat is the exception: it uses OpenAI and asks before sending anything."}
           You can use the built-in sample CV instead of your own.
         </p>
       </main>

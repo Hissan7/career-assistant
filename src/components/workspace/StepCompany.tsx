@@ -56,8 +56,8 @@ export function StepCompany({ state, setState }: StepProps) {
         The hiring stages for {a.role} at {a.company}. Every factual claim shows where it came from. General preparation tips are shown separately and are not claims about
         the company.
       </p>
-      <Alert tone="info" title="No web search in mock mode">
-        This prototype does not search the web yet. The fictional Example Robotics Ltd has illustrative example data; any other company gets a generic process, with its actual
+      <Alert tone="info" title="No web search">
+        This prototype does not search the web. The fictional Example Robotics Ltd has illustrative example data; any other company gets a generic process, with its actual
         stages marked as unknown.
       </Alert>
 

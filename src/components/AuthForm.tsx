@@ -47,7 +47,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
       <p className="text-center text-sm text-slate-600">
         {register ? "Already have an account? " : "New here? "}
         <Link className="font-medium text-indigo-700 underline" href={register ? "/login" : "/register"}>
-          {register ? "Sign in" : "Create a local account"}
+          {register ? "Sign in" : "Create an account"}
         </Link>
       </p>
     </form>
