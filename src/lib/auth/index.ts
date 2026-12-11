@@ -13,7 +13,9 @@ const SESSION_DAYS = 7;
 function secret(): string {
   const s = process.env.AUTH_SECRET;
   if (!s || s.length < 32 || s.startsWith("replace-")) {
-    throw new Error("AUTH_SECRET is missing or too short. Generate one as described in README.md.");
+    const err = new Error("AUTH_SECRET is missing or too short. Generate one as described in README.md.");
+    err.name = "AuthSecretMissing"; // the API logger prints only the error name
+    throw err;
   }
   return s;
 }
@@ -27,6 +29,7 @@ export async function createSession(userId: string) {
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86_400_000);
   await prisma.session.create({ data: { tokenHash: hashToken(token), userId, expiresAt } });
+  await prisma.session.deleteMany({ where: { userId, expiresAt: { lt: new Date() } } });
   (await cookies()).set(COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",

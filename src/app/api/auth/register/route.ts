@@ -13,6 +13,12 @@ export const POST = route(async (req) => {
   rateLimit(`register:${req.headers.get("x-forwarded-for") ?? "local"}`, 20, 15 * 60_000);
   if (await prisma.user.findUnique({ where: { email } })) throw new ApiError(409, "email_taken", "An account with this email already exists.");
   const user = await prisma.user.create({ data: { email, passwordHash: await hashPassword(password) } });
-  await createSession(user.id);
+  try {
+    await createSession(user.id);
+  } catch (err) {
+    // Don't leave an account behind that the user can't see was created.
+    await prisma.user.delete({ where: { id: user.id } });
+    throw err;
+  }
   return Response.json({ ok: true }, { status: 201 });
 });
