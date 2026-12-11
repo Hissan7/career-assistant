@@ -42,7 +42,7 @@ export default async function Home() {
         </section>
         <p className="text-sm text-slate-600">
           This is a student prototype. Accounts need no email verification. The five steps use rule-based example outputs, so your CV is not sent to an external AI service.{modeLabel().chatLive && " The assistant chat is the exception: it uses OpenAI and asks before sending anything."}
-          You can use the built-in sample CV instead of your own.
+          {" "}You can use the built-in sample CV instead of your own.
         </p>
       </main>
     </>
