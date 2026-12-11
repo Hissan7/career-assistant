@@ -14,6 +14,7 @@ vi.mock("next/headers", () => ({
 }));
 
 const { prisma } = await import("@/lib/db");
+const { clearRateLimit } = await import("@/lib/security/api");
 const register = await import("@/app/api/auth/register/route");
 const login = await import("@/app/api/auth/login/route");
 const apps = await import("@/app/api/applications/route");
@@ -51,6 +52,7 @@ async function call(handler: Handler, method: string, path: string, body?: unkno
 let n = 0;
 async function signUp() {
   jar.clear();
+  clearRateLimit("register:local"); // every test registers a user
   const r = await call(register.POST, "POST", "/api/auth/register", { email: `user${++n}-${Date.now()}@example.com`, password: "password123" });
   expect(r.status).toBe(201);
 }
@@ -81,6 +83,8 @@ async function analysedApp(cvText = fixture("jane-doe-cv.txt")) {
 beforeEach(signUp);
 afterEach(() => {
   process.env.AI_PROVIDER = "mock";
+  delete process.env.CHAT_PROVIDER;
+  vi.unstubAllGlobals();
   process.env.STUDY_LOGGING = "on";
 });
 
@@ -94,6 +98,19 @@ describe("auth", () => {
     expect((await call(login.POST, "POST", "/l", { email, password: "password123" })).status).toBe(429);
     const user = await prisma.user.findUnique({ where: { email } });
     expect(user?.passwordHash).not.toContain("password123");
+  });
+
+  it("does not keep the account when the session cannot be created", async () => {
+    const email = `nosecret-${Date.now()}@example.com`;
+    const saved = process.env.AUTH_SECRET;
+    process.env.AUTH_SECRET = "replace-with-a-long-random-string";
+    try {
+      expect((await call(register.POST, "POST", "/r", { email, password: "password123" })).status).toBe(500);
+    } finally {
+      process.env.AUTH_SECRET = saved;
+    }
+    expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
+    expect((await call(register.POST, "POST", "/r", { email, password: "password123" })).status).toBe(201);
   });
 
   it("requires a session", async () => {
@@ -184,6 +201,37 @@ describe("review workflow", () => {
   });
 });
 
+describe("live chat", () => {
+  it("labels live replies, sends only same-mode history and drops unknown references", async () => {
+    const { id, state } = await analysedApp();
+    await call(chat.POST, "POST", "/x", { message: "mock question", stage: 2 }, { id });
+    process.env.CHAT_PROVIDER = "openai";
+    process.env.OPENAI_API_KEY = "sk-test";
+    const reply = { reply: "See Step 2.", references: [{ kind: "suggestion", id: state.suggestions[0].id }, { kind: "source", id: "made-up" }], limitations: null };
+    const fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(reply) }] }] }), { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetch);
+
+    const s = (await call(chat.POST, "POST", "/x", { message: "live question", stage: 2 }, { id })).data.state;
+    const sent = JSON.parse(fetch.mock.calls[0][1].body).input[0].content;
+    expect(sent).toContain("live question");
+    expect(sent).not.toContain("mock question");
+    expect(sent).not.toContain("Jane"); // the CV text is never part of the chat context
+    const last = s.chat.at(-1);
+    expect([last.mode, last.content]).toEqual(["live", "See Step 2."]);
+    expect(last.meta.references).toEqual([{ kind: "suggestion", id: state.suggestions[0].id }]);
+  });
+
+  it("fails clearly without an API key", async () => {
+    const { id } = await analysedApp();
+    process.env.CHAT_PROVIDER = "openai";
+    delete process.env.OPENAI_API_KEY;
+    const r = await call(chat.POST, "POST", "/x", { message: "hello", stage: 1 }, { id });
+    expect([r.status, r.data.code]).toEqual([503, "provider_unavailable"]);
+  });
+});
+
 describe("ownership", () => {
   it("denies another user's application without disclosing data", async () => {
     const { id, revisionId, state } = await analysedApp();
@@ -210,7 +258,7 @@ describe("later stages", () => {
 
     let s = (await call(skills.POST, "POST", "/x", undefined, { id })).data.state;
     expect(s.skills.gaps.map((g: { requirementId: string }) => g.requirementId)).toEqual(["cpp", "ros-2"]);
-    s = (await call(skills.PATCH, "PATCH", "/x", { selectedIds: ["cpp-intro", "not-a-real-id"], examConstraints: true }, { id })).data.state;
+    s = (await call(skills.PATCH, "PATCH", "/x", { revisionId, selectedIds: ["cpp-intro", "not-a-real-id"], examConstraints: true }, { id })).data.state;
     expect(s.skills.selectedIds).toEqual(["cpp-intro"]);
     expect(s.pack.checklist.map((i: { id: string }) => i.id)).toContain("skill-cpp-intro");
 
@@ -220,7 +268,10 @@ describe("later stages", () => {
     s = (await call(suggestion.PATCH, "PATCH", "/x", { revisionId, action: "accept" }, { id, sid: state.suggestions[0].id })).data.state;
     expect(s.pack.stale).toBe(true); // decisions changed after the letter was drafted
 
-    s = (await call(pack.PATCH, "PATCH", "/x", { coverLetter: "My own letter", checkedIds: ["goal", "review-cv"] }, { id })).data.state;
+    s = (await call(pack.PATCH, "PATCH", "/x", { revisionId, coverLetter: "My own letter", checkedIds: ["goal", "review-cv"] }, { id })).data.state;
+    // A save from a tab showing an older revision is refused, not written to the newer one.
+    expect((await call(pack.PATCH, "PATCH", "/x", { revisionId: "old-revision", coverLetter: "Stale letter" }, { id })).status).toBe(409);
+    expect((await call(skills.PATCH, "PATCH", "/x", { revisionId: "old-revision", selectedIds: [] }, { id })).status).toBe(409);
     expect(s.pack.coverLetter).toBe("My own letter");
     expect(s.pack.checklist.find((i: { id: string }) => i.id === "review-cv").done).toBe(true);
 
@@ -233,6 +284,13 @@ describe("later stages", () => {
     expect(s.chat.map((m: { role: string }) => m.role)).toEqual(["user", "assistant"]);
     const before = await prisma.suggestion.findMany({ where: { revisionId }, select: { status: true } });
     expect(before.filter((x) => x.status === "accepted")).toHaveLength(1); // chat changed nothing
+
+    // After more than 100 messages the newest still show, oldest first.
+    const t0 = Date.now() - 60_000;
+    await prisma.chatMessage.createMany({ data: Array.from({ length: 120 }, (_, i) => ({ applicationId: id, role: "user", content: `old ${i}`, mode: "mock", createdAt: new Date(t0 + i) })) });
+    s = (await call(chat.POST, "POST", "/x", { message: "newest", stage: 2 }, { id })).data.state;
+    expect(s.chat).toHaveLength(100);
+    expect(s.chat.at(-2).content).toBe("newest");
   });
 
   it("deletes an application and all dependent data", async () => {

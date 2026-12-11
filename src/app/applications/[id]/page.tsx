@@ -17,7 +17,7 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
   return (
     <>
       <Header email={user.email} />
-      <Workspace initial={JSON.parse(JSON.stringify(state))} mock={modeLabel().mock} />
+      <Workspace initial={JSON.parse(JSON.stringify(state))} mock={modeLabel().mock} chatLive={modeLabel().chatLive} />
     </>
   );
 }

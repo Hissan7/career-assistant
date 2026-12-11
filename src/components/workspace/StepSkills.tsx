@@ -27,7 +27,7 @@ export function StepSkills({ state, setState, goTo }: StepProps) {
 
   const patch = (body: Record<string, unknown>) =>
     save.run(async () => {
-      const res = await api<{ state: State }>(`/api/applications/${a.id}/skills`, "PATCH", body);
+      const res = await api<{ state: State }>(`/api/applications/${a.id}/skills`, "PATCH", { ...body, revisionId: state.revision!.id });
       setState(res.state);
       return true;
     });

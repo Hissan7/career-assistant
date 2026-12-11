@@ -30,7 +30,7 @@ function stepStatus(state: State, n: number): { done: boolean; text: string } {
   }
 }
 
-export function Workspace({ initial, mock }: { initial: State; mock: boolean }) {
+export function Workspace({ initial, mock, chatLive }: { initial: State; mock: boolean; chatLive: boolean }) {
   const [state, setState] = useState(initial);
   const [stage, setStage] = useState(initial.application.currentStage);
   const [chatOpen, setChatOpen] = useState(true);
@@ -53,7 +53,7 @@ export function Workspace({ initial, mock }: { initial: State; mock: boolean }) 
     void api(`/api/applications/${state.application.id}`, "PATCH", { currentStage: n }).catch(() => undefined);
   };
 
-  const props = { state, setState, goTo };
+  const props = { state, setState, goTo, chatLive };
   const title = state.application.role ? `${state.application.role} — ${state.application.company}` : "New application";
 
   return (
@@ -69,7 +69,10 @@ export function Workspace({ initial, mock }: { initial: State; mock: boolean }) 
         <div className="mb-4">
           <Alert tone="info" title="Mock mode">
             Suggestions, company information and feedback on this page come from fixed rules and synthetic examples, used to test the interface. They are not real AI output,
-            and company details are not verified. Nothing is sent to an external service.
+            and company details are not verified.{" "}
+            {chatLive
+              ? "The assistant chat is the exception: it is answered by OpenAI, and it asks before sending anything."
+              : "Nothing is sent to an external service."}
           </Alert>
         </div>
       )}
@@ -141,7 +144,7 @@ export function Workspace({ initial, mock }: { initial: State; mock: boolean }) 
                 <PanelRightClose className="h-4 w-4" aria-hidden /> Hide assistant
               </Button>
             </div>
-            <ChatPanel state={state} setState={setState} stage={stage} />
+            <ChatPanel state={state} setState={setState} stage={stage} live={chatLive} />
           </aside>
         )}
       </div>

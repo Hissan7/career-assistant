@@ -20,7 +20,7 @@ const TYPES = [
   ["other", "Other"],
 ] as const;
 
-export function StepInputs({ state, setState, goTo }: StepProps) {
+export function StepInputs({ state, setState, goTo, chatLive }: StepProps) {
   const a = state.application;
   const [details, setDetails] = useState({
     company: a.company,
@@ -215,7 +215,10 @@ export function StepInputs({ state, setState, goTo }: StepProps) {
       <Card aria-labelledby="confirm-heading" className="space-y-4">
         <h2 id="confirm-heading" className="text-lg font-semibold">Confirm and analyse</h2>
         <Alert tone="info" title="Privacy and processing">
-          Mock mode: your text is processed on this computer by fixed rules and saved in the local database. Nothing is sent to an external AI service. If a live AI provider is added later, you will be told before any content is sent to a third party.
+          Your CV and advert are processed by fixed rules inside this app and saved in its database; they are not sent to an external AI service.
+          {chatLive
+            ? " The assistant chat uses OpenAI: if you use it, your messages and a summary of this application (company, role, job requirements, suggestion reasons and hiring-stage names, not your CV text) are sent to OpenAI. The chat asks for your agreement first."
+            : " If a live AI provider is added later, you will be told before any content is sent to a third party."}
         </Alert>
         {changed && (
           <Alert tone="warning" title="You've changed your CV or advert">

@@ -105,7 +105,7 @@ export async function getWorkspaceState(userId: string, applicationId: string) {
     : null;
   const research = await prisma.companyResearch.findUnique({ where: { applicationId } });
   const [chat, interviews] = await Promise.all([
-    prisma.chatMessage.findMany({ where: { applicationId }, orderBy: { createdAt: "asc" }, take: 100 }),
+    prisma.chatMessage.findMany({ where: { applicationId }, orderBy: { createdAt: "desc" }, take: 100 }).then((m) => m.reverse()),
     prisma.interviewAttempt.findMany({ where: { applicationId }, orderBy: { createdAt: "desc" }, take: 10 }),
   ]);
 

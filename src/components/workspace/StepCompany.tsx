@@ -83,7 +83,7 @@ export function StepCompany({ state, setState }: StepProps) {
           </Alert>
           <p className="text-sm text-slate-700">
             <span className="font-semibold">Application deadline: </span>
-            {a.deadline ? `${new Date(a.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} (from your details in Step 1)` : r.deadline ?? "Unknown"}
+            {a.deadline ? `${new Date(a.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })} (from your details in Step 1)` : r.deadline ?? "Unknown"}
           </p>
 
           <section aria-labelledby="timeline-heading">

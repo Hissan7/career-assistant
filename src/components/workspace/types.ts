@@ -7,6 +7,8 @@ export interface StepProps {
   state: State;
   setState: Dispatch<SetStateAction<State>>;
   goTo: (stage: number) => void;
+  /** The assistant chat sends messages to OpenAI. */
+  chatLive: boolean;
 }
 
 export const STAGE_NAMES = ["Get your details in", "Improve the CV together", "How this company hires", "Fill the gaps in your CV", "Ready to apply"];

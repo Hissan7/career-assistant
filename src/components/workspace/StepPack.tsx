@@ -129,7 +129,7 @@ export function StepPack({ state, setState, goTo }: StepProps) {
                 disabled={!dirty}
                 onClick={() =>
                   saveLetter.run(async () => {
-                    await post("pack", "PATCH", { coverLetter: letter });
+                    await post("pack", "PATCH", { revisionId: state.revision!.id, coverLetter: letter });
                     setSavedLetter(letter);
                   })
                 }
@@ -171,6 +171,7 @@ export function StepPack({ state, setState, goTo }: StepProps) {
                   onChange={(e) =>
                     checklist.run(() =>
                       post("pack", "PATCH", {
+                        revisionId: state.revision!.id,
                         checkedIds: state.pack.checklist.filter((i) => (i.id === item.id ? e.target.checked : i.done)).map((i) => i.id),
                       }),
                     )
