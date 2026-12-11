@@ -1,4 +1,5 @@
 import mammoth from "mammoth";
+import "pdf-parse/worker"; // must load before pdf-parse so its worker is found on serverless hosts (Vercel)
 import { PDFParse } from "pdf-parse";
 import { ApiError, LIMITS } from "@/lib/security/api";
 

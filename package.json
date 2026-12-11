@@ -11,12 +11,15 @@
     "db:migrate": "prisma migrate deploy",
     "db:seed": "tsx --env-file=.env prisma/seed.ts",
     "db:reset": "prisma migrate reset --force",
+    "db:turso": "tsx prisma/turso-migrate.mts",
     "setup": "prisma migrate deploy && npm run db:seed",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "postinstall": "prisma generate"
   },
   "dependencies": {
+    "@libsql/client": "0.8.1",
+    "@prisma/adapter-libsql": "6.19.3",
     "@prisma/client": "^6.19.3",
     "bcryptjs": "^3.0.3",
     "docx": "^9.16.2",
@@ -43,7 +46,7 @@
     "vitest": "^4.1.12"
   },
   "engines": {
-    "node": ">=20.9.0"
+    "node": ">=20.16.0"
   },
   "prisma": {
     "seed": "tsx --env-file=.env prisma/seed.ts"
