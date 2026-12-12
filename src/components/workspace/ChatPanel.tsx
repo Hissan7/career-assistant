@@ -1,26 +1,21 @@
 "use client";
 
 import { Bot, Send } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import { track } from "@/components/track";
 import { Alert, api, Badge, Button, inputCls, useAction } from "@/components/ui";
+import { useAiConsent } from "@/components/workspace/consent";
 import type { State, StepProps } from "@/components/workspace/types";
 
 const PROMPTS = ["Why was this suggested?", "What's my progress?", "What are my skill gaps?", "Why should I trust this tool?"];
-const CONSENT_KEY = "careerassist-openai-chat-consent";
-const onStorage = (cb: () => void) => {
-  window.addEventListener("storage", cb);
-  return () => window.removeEventListener("storage", cb);
-};
 
 export function ChatPanel({ state, setState, stage, live }: { state: State; setState: StepProps["setState"]; stage: number; live: boolean }) {
   const [message, setMessage] = useState("");
   const { pending, error, run } = useAction();
   const listRef = useRef<HTMLOListElement>(null);
   // Live chat sends data to OpenAI, so nothing is sent until the user agrees (remembered in this browser).
-  const [agreed, setAgreed] = useState(false);
-  const stored = useSyncExternalStore(onStorage, () => localStorage.getItem(CONSENT_KEY) === "yes", () => false);
-  const blocked = live && !agreed && !stored;
+  const [agreed, agree] = useAiConsent("chat");
+  const blocked = live && !agreed;
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
@@ -64,10 +59,7 @@ export function ChatPanel({ state, setState, stage, live }: { state: State; setS
             <Button
               size="sm"
               className="mt-2"
-              onClick={() => {
-                localStorage.setItem(CONSENT_KEY, "yes");
-                setAgreed(true);
-              }}
+              onClick={agree}
             >
               I agree, turn on the assistant
             </Button>

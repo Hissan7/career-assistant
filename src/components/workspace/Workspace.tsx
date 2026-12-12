@@ -53,7 +53,7 @@ export function Workspace({ initial, mock, chatLive }: { initial: State; mock: b
     void api(`/api/applications/${state.application.id}`, "PATCH", { currentStage: n }).catch(() => undefined);
   };
 
-  const props = { state, setState, goTo, chatLive };
+  const props = { state, setState, goTo, chatLive, aiLive: !mock };
   const title = state.application.role ? `${state.application.role} — ${state.application.company}` : "New application";
 
   return (
@@ -65,6 +65,15 @@ export function Workspace({ initial, mock, chatLive }: { initial: State; mock: b
         <p className="text-sm font-medium text-slate-700">{title}</p>
         {state.application.isSample && <span className="text-xs text-violet-800">Fictional sample data</span>}
       </div>
+      {!mock && (
+        <div className="mb-4">
+          <Alert tone="warning" title="Live AI">
+            Suggestions, company information, skill plans, the cover letter and interview feedback on this page are written by OpenAI&apos;s model. AI can be wrong or
+            invent details. The app checks suggestions against your CV and only keeps company sources the web search actually found, but please check everything before
+            you use it.
+          </Alert>
+        </div>
+      )}
       {mock && (
         <div className="mb-4">
           <Alert tone="info" title="Mock mode">

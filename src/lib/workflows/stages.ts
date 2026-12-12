@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { getChatProvider, getProvider, type ChatContext } from "@/lib/ai/provider";
+import { getChatProvider, type ChatContext } from "@/lib/ai/provider";
 import {
   chatReplySchema,
   companyInsightsSchema,
@@ -14,7 +14,7 @@ import { prisma } from "@/lib/db";
 import { approvedFingerprint } from "@/lib/documents/merge";
 import { ApiError, LIMITS, notFound, rateLimit, withLock } from "@/lib/security/api";
 import { safeHttpUrl } from "@/lib/security/url";
-import { getOwned, type RevisionAnalysis } from "@/lib/workflows/applications";
+import { getOwned, providerFor, type RevisionAnalysis } from "@/lib/workflows/applications";
 import { approvedCv, currentRevision } from "@/lib/workflows/review";
 
 // Stages 3–5 and chat. Each generation is an explicit user action, persisted with its
@@ -33,7 +33,7 @@ export async function generateResearch(userId: string, applicationId: string) {
   const app = await getOwned(userId, applicationId);
   if (!app.company || !app.role) throw new ApiError(409, "no_company", "Enter the company and role in Step 1 first.");
   return withLock(`research:${applicationId}`, async () => {
-    const provider = getProvider();
+    const provider = providerFor(userId);
     const data = companyInsightsSchema.parse(await provider.researchCompany({ company: app.company, role: app.role, applicationType: app.applicationType }));
     // Defence in depth: only http(s) source URLs are kept.
     for (const s of data.sources) s.url = safeHttpUrl(s.url);
@@ -47,7 +47,7 @@ export async function generateResearch(userId: string, applicationId: string) {
 export async function generateSkills(userId: string, applicationId: string) {
   const { revision, analysis, requirements } = await analysedRevision(userId, applicationId);
   return withLock(`skills:${revision.id}`, async () => {
-    const provider = getProvider();
+    const provider = providerFor(userId);
     const gaps = z.array(skillGapSchema).parse(await provider.analyseSkillGaps({ requirements, coverage: analysis.coverage }));
     const valid = gaps.filter((g) => requirements.some((r) => r.id === g.requirementId));
     const fields = { gaps: valid as object[], mode: provider.mode, provider: provider.name, generatedAt: new Date() };
@@ -79,7 +79,7 @@ export async function generateCoverLetter(userId: string, applicationId: string)
   const { app, revision, analysis, requirements } = await analysedRevision(userId, applicationId);
   return withLock(`letter:${revision.id}`, async () => {
     const { approved, revision: withSuggestions } = await approvedCv(userId, applicationId);
-    const provider = getProvider();
+    const provider = providerFor(userId);
     const letter = coverLetterSchema.parse(
       await provider.generateCoverLetter({ company: app.company, role: app.role, applicationType: app.applicationType, requirements, coverage: analysis.coverage, approvedSections: approved }),
     );
@@ -109,7 +109,7 @@ export async function generateQuestion(userId: string, applicationId: string) {
   const { app, analysis, requirements } = await analysedRevision(userId, applicationId);
   return withLock(`question:${applicationId}`, async () => {
     const previous = await prisma.interviewAttempt.findMany({ where: { applicationId }, select: { questionId: true } });
-    const provider = getProvider();
+    const provider = providerFor(userId);
     const q = interviewQuestionSchema.parse(
       await provider.generateInterviewQuestion({ company: app.company, role: app.role, requirements, coverage: analysis.coverage, previousQuestionIds: previous.map((p) => p.questionId) }),
     );
@@ -126,7 +126,7 @@ export async function giveFeedback(userId: string, applicationId: string, input:
   await getOwned(userId, applicationId);
   const attempt = await prisma.interviewAttempt.findFirst({ where: { id: input.attemptId, applicationId } });
   if (!attempt) throw notFound();
-  const provider = getProvider();
+  const provider = providerFor(userId);
   const feedback = interviewFeedbackSchema.parse(
     await provider.provideInterviewFeedback({ question: { questionId: attempt.questionId, question: attempt.question, competency: attempt.competency }, answer: input.answer }),
   );

@@ -1,12 +1,11 @@
 import { z } from "zod";
-import { getProvider } from "@/lib/ai/provider";
 import { cvAnalysisSchema, groundingResultSchema, type CvSection, type Requirement } from "@/lib/ai/schemas";
 import { prisma } from "@/lib/db";
 import { MergeError, applyApproved } from "@/lib/documents/merge";
 import { computeCoverage, extractRequirements, renderCvText, structureCv } from "@/lib/documents/structure";
 import { textWarnings } from "@/lib/documents/parse";
 import { ApiError, LIMITS, notFound, withLock } from "@/lib/security/api";
-import { detailsSchema, getOwned, type RevisionAnalysis } from "@/lib/workflows/applications";
+import { detailsSchema, getOwned, providerFor, type RevisionAnalysis } from "@/lib/workflows/applications";
 import { newFactCheck, structuralCheck } from "@/lib/workflows/grounding";
 
 export const inputsSchema = z.object({
@@ -65,7 +64,7 @@ export async function analyseRevision(userId: string, applicationId: string, rev
   if (revision.analysis) return { alreadyAnalysed: true };
 
   return withLock(`analyse:${revisionId}`, async () => {
-    const provider = getProvider();
+    const provider = providerFor(userId);
     const coverage = computeCoverage(sections, requirements);
     const analysis = cvAnalysisSchema.parse(await provider.analyseCV({ sections, requirements, coverage, cvText: revision.cvText }));
 

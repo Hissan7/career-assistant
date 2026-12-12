@@ -14,7 +14,7 @@ import type {
   SuggestionDraft,
 } from "@/lib/ai/schemas";
 import { MockAIProvider } from "@/lib/ai/mock";
-import { DEFAULT_OPENAI_MODEL, OpenAIChatProvider } from "@/lib/ai/openai";
+import { DEFAULT_OPENAI_MODEL, OpenAIProvider } from "@/lib/ai/openai";
 
 // Provider-independent contract. Workflows depend only on this interface, never on an SDK.
 // Every result is treated as untrusted and validated with the Zod schemas by the caller.
@@ -95,24 +95,22 @@ export class ProviderConfigError extends Error {}
  * fails explicitly; it never silently falls back to mock output.
  */
 export function getProvider(env: Record<string, string | undefined> = process.env): AIProvider {
-  const selected = (env.AI_PROVIDER ?? "mock").trim().toLowerCase();
+  return select("AI_PROVIDER", env);
+}
+
+function select(variable: "AI_PROVIDER" | "CHAT_PROVIDER", env: Record<string, string | undefined>): AIProvider {
+  const selected = (env[variable] ?? "mock").trim().toLowerCase();
   if (selected === "mock") return new MockAIProvider();
   if (selected === "openai") {
-    if (!env.OPENAI_API_KEY) throw new ProviderConfigError("AI_PROVIDER=openai but OPENAI_API_KEY is not set.");
-    throw new ProviderConfigError("OpenAI is only available for the chat. Set AI_PROVIDER=mock and CHAT_PROVIDER=openai.");
+    if (!env.OPENAI_API_KEY?.trim()) throw new ProviderConfigError(`${variable}=openai but OPENAI_API_KEY is not set.`);
+    return new OpenAIProvider(env.OPENAI_API_KEY.trim(), env.OPENAI_MODEL?.trim() || DEFAULT_OPENAI_MODEL);
   }
-  throw new ProviderConfigError(`Unknown AI_PROVIDER "${selected}". Supported now: mock.`);
+  throw new ProviderConfigError(`Unknown ${variable} "${selected}". Supported: mock, openai.`);
 }
 
 export type ChatProvider = Pick<AIProvider, "mode" | "name" | "chat">;
 
-/** The chat can use a live model (CHAT_PROVIDER=openai) while every other stage stays on AI_PROVIDER. */
+/** The chat can use a live model (CHAT_PROVIDER=openai) independently of the stages (AI_PROVIDER). */
 export function getChatProvider(env: Record<string, string | undefined> = process.env): ChatProvider {
-  const selected = (env.CHAT_PROVIDER ?? "mock").trim().toLowerCase();
-  if (selected === "mock") return new MockAIProvider();
-  if (selected === "openai") {
-    if (!env.OPENAI_API_KEY?.trim()) throw new ProviderConfigError("CHAT_PROVIDER=openai but OPENAI_API_KEY is not set.");
-    return new OpenAIChatProvider(env.OPENAI_API_KEY.trim(), env.OPENAI_MODEL?.trim() || DEFAULT_OPENAI_MODEL);
-  }
-  throw new ProviderConfigError(`Unknown CHAT_PROVIDER "${selected}". Supported: mock, openai.`);
+  return select("CHAT_PROVIDER", env);
 }

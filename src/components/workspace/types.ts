@@ -9,6 +9,8 @@ export interface StepProps {
   goTo: (stage: number) => void;
   /** The assistant chat sends messages to OpenAI. */
   chatLive: boolean;
+  /** The five steps use OpenAI instead of the mock provider. */
+  aiLive: boolean;
 }
 
 export const STAGE_NAMES = ["Get your details in", "Improve the CV together", "How this company hires", "Fill the gaps in your CV", "Ready to apply"];

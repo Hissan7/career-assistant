@@ -9,6 +9,7 @@ const STEPS = ["Get your details in", "Improve the CV together", "How this compa
 
 export default async function Home() {
   if (await getSessionUser()) redirect("/applications");
+  const mode = modeLabel();
   return (
     <>
       <Header />
@@ -41,8 +42,11 @@ export default async function Home() {
           </ol>
         </section>
         <p className="text-sm text-slate-600">
-          This is a student prototype. Accounts need no email verification. The five steps use rule-based example outputs, so your CV is not sent to an external AI service.{modeLabel().chatLive && " The assistant chat is the exception: it uses OpenAI and asks before sending anything."}
-          {" "}You can use the built-in sample CV instead of your own.
+          This is a student prototype. Accounts need no email verification.{" "}
+          {mode.live
+            ? "The five steps and the assistant use OpenAI's model: your CV is sent to OpenAI, but only after you agree in Step 1."
+            : `The five steps use rule-based example outputs, so your CV is not sent to an external AI service.${mode.chatLive ? " The assistant chat is the exception: it uses OpenAI and asks before sending anything." : ""}`}{" "}
+          You can use the built-in sample CV instead of your own.
         </p>
       </main>
     </>

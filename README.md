@@ -29,7 +29,7 @@ The dev server listens on localhost. Don't expose it publicly.
 
 | Variable | Purpose |
 |---|---|
-| `AI_PROVIDER` | `mock` (default, the only working option). `openai` is a placeholder that **fails with a clear error**; it never falls back to mock. |
+| `AI_PROVIDER` | `mock` (default, rule-based examples) or `openai` (live AI for the five steps; needs `OPENAI_API_KEY`, and users agree in Step 1 before their CV is sent). A live provider that fails returns a clear error; it never falls back to mock. |
 | `DATABASE_URL` | Local SQLite file, relative to `prisma/` (default `file:./dev.db`). |
 | `AUTH_SECRET` | ≥ 32 random characters; used to HMAC session tokens. The app refuses to start sessions without it. |
 | `STUDY_LOGGING` | `on`/`off`. Metadata-only study events (see below). The app works normally when off. |
@@ -95,7 +95,7 @@ Request flow: UI → authenticated route handler → workflow (ownership check, 
 
 ## Future real AI configuration (pending — do not use yet)
 
-Phase D is on hold until the lecturer confirms allowed providers, credits, data handling and deployment. When approved: implement a live provider class behind `AIProvider` in `src/lib/ai/provider.ts` using the templates in `src/lib/ai/prompts/`, keep the server-side key in `.env`, show a consent notice before any content leaves the machine, add real source retrieval for Step 3, and re-run the red-team tests against the real model. Until then `AI_PROVIDER=openai` deliberately returns a "provider unavailable" error.
+Live AI (Phase D) is being built step by step behind `AIProvider` (`src/lib/ai/openai.ts`). Steps not built yet return a clear "not available with live AI yet" error, so keep `AI_PROVIDER=mock` on the hosted app until every step is done.
 
 ## Troubleshooting
 

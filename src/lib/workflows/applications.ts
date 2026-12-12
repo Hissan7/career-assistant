@@ -4,8 +4,16 @@ import { z } from "zod";
 import type { CompanyInsights, Coverage, CvSection, InterviewFeedback, Requirement, SkillGap } from "@/lib/ai/schemas";
 import { prisma } from "@/lib/db";
 import { approvedFingerprint } from "@/lib/documents/merge";
-import { notFound } from "@/lib/security/api";
+import { getProvider } from "@/lib/ai/provider";
+import { notFound, rateLimit } from "@/lib/security/api";
 import { buildChecklist } from "@/lib/workflows/checklist";
+
+/** The provider for one user action. Live calls cost money, so each user gets a cap (per process, like the login limit). */
+export function providerFor(userId: string) {
+  const provider = getProvider();
+  if (provider.mode === "live") rateLimit(`ai:${userId}`, 60, 60 * 60_000);
+  return provider;
+}
 
 export const APPLICATION_TYPES = ["internship", "placement", "graduate-scheme", "part-time", "other"] as const;
 export const STATUSES = ["draft", "applied", "test", "interview", "offer", "rejected"] as const;

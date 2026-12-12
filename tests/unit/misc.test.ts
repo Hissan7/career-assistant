@@ -14,8 +14,13 @@ describe("getProvider", () => {
 
   it("fails explicitly instead of falling back to mock", () => {
     expect(() => getProvider({ AI_PROVIDER: "openai" })).toThrow(/OPENAI_API_KEY/);
-    expect(() => getProvider({ AI_PROVIDER: "openai", OPENAI_API_KEY: "x" })).toThrow(ProviderConfigError);
+    expect(() => getProvider({ AI_PROVIDER: "openai", OPENAI_API_KEY: " " })).toThrow(ProviderConfigError);
     expect(() => getProvider({ AI_PROVIDER: "gemini" })).toThrow(/Unknown AI_PROVIDER/);
+  });
+
+  it("selects OpenAI with a key", () => {
+    const live = getProvider({ AI_PROVIDER: "openai", OPENAI_API_KEY: "sk-test", OPENAI_MODEL: "some-model" });
+    expect([live.mode, live.name]).toEqual(["live", "openai:some-model"]);
   });
 });
 

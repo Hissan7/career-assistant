@@ -4,6 +4,7 @@ import { CheckCircle2, Circle, Loader2, Upload, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { track } from "@/components/track";
 import { Alert, api, Button, Card, Field, inputCls, useAction } from "@/components/ui";
+import { useAiConsent } from "@/components/workspace/consent";
 import type { State, StepProps } from "@/components/workspace/types";
 
 type StepState = "idle" | "active" | "done" | "error";
@@ -20,7 +21,7 @@ const TYPES = [
   ["other", "Other"],
 ] as const;
 
-export function StepInputs({ state, setState, goTo, chatLive }: StepProps) {
+export function StepInputs({ state, setState, goTo, chatLive, aiLive }: StepProps) {
   const a = state.application;
   const [details, setDetails] = useState({
     company: a.company,
@@ -56,6 +57,10 @@ export function StepInputs({ state, setState, goTo, chatLive }: StepProps) {
   const set = <K extends keyof typeof details>(k: K, v: (typeof details)[K]) => setDetails((d) => ({ ...d, [k]: v }));
   const changed = Boolean(state.revision && (cvText.trim() !== state.revision.cvText || jobAdvert.trim() !== state.revision.jobAdvert));
   const busy = submit.pending;
+  // With live AI, the CV goes to OpenAI on "Confirm and analyse", so the user agrees first.
+  const [agreed, agree] = useAiConsent("cv");
+  const willAnalyse = !(state.revision?.analysis && !changed);
+  const needsConsent = aiLive && willAnalyse && !agreed;
 
   async function onUpload(file: File) {
     const form = new FormData();
@@ -214,12 +219,28 @@ export function StepInputs({ state, setState, goTo, chatLive }: StepProps) {
 
       <Card aria-labelledby="confirm-heading" className="space-y-4">
         <h2 id="confirm-heading" className="text-lg font-semibold">Confirm and analyse</h2>
-        <Alert tone="info" title="Privacy and processing">
-          Your CV and advert are processed by fixed rules inside this app and saved in its database; they are not sent to an external AI service.
-          {chatLive
-            ? " The assistant chat uses OpenAI: if you use it, your messages and a summary of this application (company, role, job requirements, suggestion reasons and hiring-stage names, not your CV text) are sent to OpenAI. The chat asks for your agreement first."
-            : " If a live AI provider is added later, you will be told before any content is sent to a third party."}
-        </Alert>
+        {aiLive ? (
+          <Alert tone={agreed ? "info" : "warning"} title="Privacy and processing">
+            <p>
+              When you confirm, your CV text, the job advert and your details are sent to OpenAI so its model can analyse them. Later steps send the parts they need (for
+              example your approved CV for the cover letter, or the company name for the web search). Everything is also saved in this app&apos;s database. OpenAI says it
+              does not train its models on API data by default. If you&apos;d rather not share your own CV, use the fictional sample above.
+            </p>
+            {agreed ? (
+              <p className="mt-2 font-medium">You agreed to this in this browser.</p>
+            ) : (
+              <Button size="sm" className="mt-2" onClick={agree}>
+                I agree, send my CV and advert to OpenAI
+              </Button>
+            )}
+          </Alert>
+        ) : (
+          <Alert tone="info" title="Privacy and processing">
+            Your CV and advert are processed by fixed rules inside this app and saved in its database; they are not sent to an external AI service.
+            {chatLive &&
+              " The assistant chat uses OpenAI: if you use it, your messages and a summary of this application (company, role, job requirements, suggestion reasons and hiring-stage names, not your CV text) are sent to OpenAI. The chat asks for your agreement first."}
+          </Alert>
+        )}
         {changed && (
           <Alert tone="warning" title="You've changed your CV or advert">
             Confirming creates version {state.revision!.number + 1}. Suggestions, decisions, the skill plan and cover letter from version {state.revision!.number} won&apos;t carry over, because they were based on different text.
@@ -228,8 +249,8 @@ export function StepInputs({ state, setState, goTo, chatLive }: StepProps) {
         {steps.compare === "done" && warnings.length > 0 && <Alert tone="success">Analysis complete. Please read the notes above, then go to the CV review.</Alert>}
         {submit.error && <Alert tone="error" title="That didn't work">{submit.error} Your text has been kept — you can try again.</Alert>}
         <div className="flex flex-wrap gap-3">
-          <Button onClick={confirmAndAnalyse} pending={busy}>
-            {state.revision?.analysis && !changed ? "Save details and continue" : "Confirm and analyse"}
+          <Button onClick={confirmAndAnalyse} pending={busy} disabled={needsConsent}>
+            {willAnalyse ? "Confirm and analyse" : "Save details and continue"}
           </Button>
           {state.revision?.analysis && !changed && (
             <Button variant="secondary" onClick={() => goTo(2)} disabled={busy}>

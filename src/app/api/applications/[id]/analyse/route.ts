@@ -4,6 +4,9 @@ import { readJson, route } from "@/lib/security/api";
 import { getWorkspaceState } from "@/lib/workflows/applications";
 import { analyseRevision } from "@/lib/workflows/review";
 
+// Live AI calls can take a while; Vercel stops a function at this limit (seconds).
+export const maxDuration = 120;
+
 export const POST = route(async (req, { params }) => {
   const user = await requireUser();
   const { id } = await params;
