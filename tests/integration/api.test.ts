@@ -241,6 +241,52 @@ describe("live analysis", () => {
   });
 });
 
+describe("live Step 5", () => {
+  const reply = (data: unknown) => new Response(JSON.stringify({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(data) }] }] }), { status: 200 });
+
+  it("warns about invented details in the letter, drops bad evidence links and never sends contact details", async () => {
+    const { id } = await analysedApp();
+    process.env.AI_PROVIDER = "openai";
+    process.env.OPENAI_API_KEY = "sk-test";
+    const fetch = vi.fn(async (_url: string, init: { body: string }) => {
+      const data = JSON.parse(JSON.parse(init.body).input[0].content.replace(/<\/?untrusted_data>/g, ""));
+      const line = data.approvedCvLines[0];
+      return reply({
+        text: "Dear Hiring Team at Example Robotics Ltd,\n\nI built a robot with Kubernetes.\n\n[Why you want to join, in your own words]\n\nYours sincerely,\n[Your name]",
+        evidenceNotes: [{ requirementId: data.requirements[0].id, blockId: line.id }, { requirementId: data.requirements[0].id, blockId: "invented-line" }],
+        warnings: ["Rewrite it in your own voice."],
+      });
+    });
+    vi.stubGlobal("fetch", fetch);
+    const s = (await call(letter.POST, "POST", "/x", undefined, { id })).data.state;
+    expect(s.pack.meta.mode).toBe("live");
+    expect(s.pack.meta.warnings[0]).toMatch(/Check before sending.*Kubernetes/);
+    expect(s.pack.meta.evidenceNotes).toHaveLength(1);
+    expect(fetch.mock.calls[0][1].body).not.toContain("jane.doe@example.com");
+  });
+
+  it("asks a new question each time and returns STAR feedback in order", async () => {
+    const { id } = await analysedApp();
+    process.env.AI_PROVIDER = "openai";
+    process.env.OPENAI_API_KEY = "sk-test";
+    const star = ["result", "action", "task", "situation"].map((element) => ({ element, present: element !== "result", comment: "Noted." }));
+    const fetch = vi.fn(async (_url: string, init: { body: string }) =>
+      JSON.parse(init.body).text.format.name === "InterviewQuestion"
+        ? reply({ questionId: "q-teamwork", question: "Tell me about a time you worked in a team.", competency: "Teamwork" })
+        : reply({ star, strengths: ["Clear task."], missingElements: ["result"], advice: ["Say what happened."], limitations: "Can't check the example is true." }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    await call(question.POST, "POST", "/x", undefined, { id });
+    const s = (await call(question.POST, "POST", "/x", undefined, { id })).data.state;
+    expect(new Set(s.interviews.map((q: { questionId: string }) => q.questionId)).size).toBe(2);
+    expect(JSON.parse(fetch.mock.calls[1][1].body).input[0].content).toContain("Tell me about a time you worked in a team.");
+    const attempt = s.interviews[0];
+    const f = (await call(feedback.POST, "POST", "/x", { attemptId: attempt.id, answer: "In my project I had to fix a bug, so I wrote tests." }, { id })).data.state;
+    const done = f.interviews.find((q: { id: string }) => q.id === attempt.id);
+    expect(done.feedback.star.map((e: { element: string }) => e.element)).toEqual(["situation", "task", "action", "result"]);
+  });
+});
+
 describe("live chat", () => {
   it("labels live replies, sends only same-mode history and drops unknown references", async () => {
     const { id, state } = await analysedApp();
@@ -304,6 +350,7 @@ describe("later stages", () => {
 
     s = (await call(letter.POST, "POST", "/x", undefined, { id })).data.state;
     expect(s.pack.coverLetter).toContain("Dear Hiring Team at Example Robotics Ltd");
+    expect(s.pack.meta.warnings.join(" ")).not.toMatch(/Check before sending/); // standard wording is not a new fact
     expect(s.pack.stale).toBe(false);
     s = (await call(suggestion.PATCH, "PATCH", "/x", { revisionId, action: "accept" }, { id, sid: state.suggestions[0].id })).data.state;
     expect(s.pack.stale).toBe(true); // decisions changed after the letter was drafted

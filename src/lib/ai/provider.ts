@@ -56,6 +56,8 @@ export interface InterviewInput {
   requirements: Requirement[];
   coverage: Coverage[];
   previousQuestionIds: string[];
+  /** Earlier questions' text, so a live model doesn't repeat them. */
+  previousQuestions: string[];
 }
 export interface InterviewAnswerInput {
   question: InterviewQuestion;

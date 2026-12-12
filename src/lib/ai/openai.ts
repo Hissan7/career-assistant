@@ -1,15 +1,21 @@
 import { z } from "zod";
 import {
   chatReplySchema,
+  coverLetterSchema,
   cvAnalysisSchema,
   groundingResultSchema,
+  interviewFeedbackSchema,
+  interviewQuestionSchema,
   type ChatReply,
+  type CoverLetter,
   type CvAnalysis,
   type GroundingResult,
+  type InterviewFeedback,
+  type InterviewQuestion,
 } from "@/lib/ai/schemas";
 import { allBlocks } from "@/lib/documents/structure";
 import { buildPrompt, type PromptTask } from "@/lib/ai/prompts";
-import type { AIProvider, ChatInput, GroundingInput, ReviewInput } from "@/lib/ai/provider";
+import type { AIProvider, ChatInput, GroundingInput, InterviewAnswerInput, InterviewInput, PackInput, ReviewInput } from "@/lib/ai/provider";
 import { ApiError } from "@/lib/security/api";
 
 // Live provider: the OpenAI Responses API with Structured Outputs. Every result is still
@@ -42,6 +48,12 @@ suggestions: at most 8, the most useful first, only for lines that relate to a r
 formattingAdvice: two to five short points on UK graduate CV conventions (length, headings, bullet points, first person), each with a short id such as "length". Never comment on age, gender, ethnicity, nationality, disability, career gaps or other personal characteristics.`;
 
 const GROUNDING_GUIDE = `Check one proposed CV edit against the CV lines. "unsupported" if the proposed text states anything the CV does not: a skill, tool, number, outcome, responsibility, level of seniority or qualification. "uncertain" if it changes the meaning or overstates (for example "led" where the CV says "helped"). "supported" if it only rewords facts the CV states. reason: one sentence naming the specific claim. verifiedEvidence: exact quotes from CV lines that support the proposed text, each with its line id as blockId.`;
+
+const COVER_LETTER_GUIDE = `Write an editable UK cover letter draft of 250 to 400 words for this role, using only the approved CV lines and the job requirements. Start with "Dear Hiring Team at <company>," and end with "Yours sincerely," and "[Your name]" on its own line. Every statement about the candidate must come from a CV line, keeping the CV's own wording for degrees and job titles. Avoid vague claims of ability (such as "strong foundation" or "excellent skills") that the CV does not show. Pick two or three requirements the CV evidences and record each in evidenceNotes with the requirement id and the CV line id it relies on. Do not claim requirements whose coverage is not_evidenced. Do not state facts about the company (values, products, news): where the letter needs motivation, leave a bracketed placeholder such as "[Why you want to join <company>, in your own words]". warnings: short notes for the user, such as essential requirements the letter does not claim and why, and a reminder to rewrite it in their own voice.`;
+
+const QUESTION_GUIDE = `Ask one interview question a UK graduate employer might ask for this role. Prefer a requirement the CV evidences, so the candidate can practise talking about real experience, or a common competency (teamwork, problem solving, learning, motivation). Do not repeat or closely rephrase any of previousQuestions. questionId: a short slug such as "q-teamwork". competency: a short label such as "Teamwork".`;
+
+const FEEDBACK_GUIDE = `Give feedback on the candidate's answer using STAR. star: exactly four items in the order situation, task, action, result; present is true only if the answer clearly includes that part; comment: one sentence. strengths: what works well. missingElements: the STAR parts that are not present. advice: two to four specific, constructive points. Never invent experiences or suggest details the candidate did not give; keep missing evidence separate from weak structure. Never score employability or predict outcomes. limitations: one sentence on what this feedback cannot judge, such as whether the example is true.`;
 
 /** CV lines as data for the model: id, section and text (the header is never included). */
 const cvLines = (sections: ReviewInput["sections"]) => allBlocks(sections).map((b) => ({ id: b.id, section: b.sectionTitle, text: b.text }));
@@ -171,20 +183,52 @@ export class OpenAIProvider implements AIProvider {
     });
   }
 
+  async generateCoverLetter({ company, role, applicationType, requirements, coverage, approvedSections }: PackInput): Promise<CoverLetter> {
+    return this.structured({
+      task: "coverLetter",
+      name: "CoverLetter",
+      schema: coverLetterSchema,
+      data: { company, role, applicationType, requirements, coverage: coverage.map(({ requirementId, status }) => ({ requirementId, status })), approvedCvLines: cvLines(approvedSections) },
+      guide: COVER_LETTER_GUIDE,
+      maxOutputTokens: 2_500,
+      errorMessage: "The AI couldn't write the cover letter just now. Please try again.",
+    });
+  }
+
+  async generateInterviewQuestion({ company, role, requirements, coverage, previousQuestions }: InterviewInput): Promise<InterviewQuestion> {
+    return this.structured({
+      task: "interview",
+      name: "InterviewQuestion",
+      schema: interviewQuestionSchema,
+      data: { company, role, requirements, coverage: coverage.map(({ requirementId, status }) => ({ requirementId, status })), previousQuestions },
+      guide: QUESTION_GUIDE,
+      maxOutputTokens: 400,
+      timeoutMs: 30_000,
+      errorMessage: "The AI couldn't write a question just now. Please try again.",
+    });
+  }
+
+  async provideInterviewFeedback({ question, answer }: InterviewAnswerInput): Promise<InterviewFeedback> {
+    const feedback = await this.structured({
+      task: "interview",
+      name: "InterviewFeedback",
+      schema: interviewFeedbackSchema,
+      data: { question: question.question, competency: question.competency, answer },
+      guide: FEEDBACK_GUIDE,
+      maxOutputTokens: 1_500,
+      errorMessage: "The AI couldn't give feedback just now. Please try again.",
+    });
+    // Strict mode can't enforce "one of each, in order", so check it here.
+    const star = (["situation", "task", "action", "result"] as const).map((element) => feedback.star.find((e) => e.element === element));
+    if (star.some((e) => !e)) throw new ApiError(502, "provider_error", "The AI couldn't give feedback just now. Please try again.");
+    return { ...feedback, star: star as InterviewFeedback["star"] };
+  }
+
   // The stages are built phase by phase; until then they fail explicitly, never with mock output.
   async researchCompany(): Promise<never> {
     throw notYet();
   }
   async analyseSkillGaps(): Promise<never> {
-    throw notYet();
-  }
-  async generateCoverLetter(): Promise<never> {
-    throw notYet();
-  }
-  async generateInterviewQuestion(): Promise<never> {
-    throw notYet();
-  }
-  async provideInterviewFeedback(): Promise<never> {
     throw notYet();
   }
 }

@@ -107,7 +107,7 @@ describe("MockAIProvider other outputs", () => {
 
   it("asks a new question each time and gives STAR feedback without a score", async () => {
     const { requirements, coverage } = await analyse(fixture("jane-doe-cv.txt"));
-    const input = { company: "X", role: "Y", requirements, coverage };
+    const input = { company: "X", role: "Y", requirements, coverage, previousQuestions: [] };
     const q1 = interviewQuestionSchema.parse(await provider.generateInterviewQuestion({ ...input, previousQuestionIds: [] }));
     const q2 = interviewQuestionSchema.parse(await provider.generateInterviewQuestion({ ...input, previousQuestionIds: [q1.questionId] }));
     expect(q2.questionId).not.toBe(q1.questionId);

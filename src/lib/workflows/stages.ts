@@ -12,10 +12,15 @@ import {
 } from "@/lib/ai/schemas";
 import { prisma } from "@/lib/db";
 import { approvedFingerprint } from "@/lib/documents/merge";
+import { allBlocks } from "@/lib/documents/structure";
 import { ApiError, LIMITS, notFound, rateLimit, withLock } from "@/lib/security/api";
 import { safeHttpUrl } from "@/lib/security/url";
 import { getOwned, providerFor, type RevisionAnalysis } from "@/lib/workflows/applications";
+import { newFactCheck } from "@/lib/workflows/grounding";
 import { approvedCv, currentRevision } from "@/lib/workflows/review";
+
+// Standard letter wording, so the fact check doesn't flag it as new details.
+const LETTER_WORDS = "Dear Hiring Team I My Yours sincerely faithfully Thank you";
 
 // Stages 3–5 and chat. Each generation is an explicit user action, persisted with its
 // mode, provider and timestamp. Provider output is validated before it is saved.
@@ -78,11 +83,17 @@ export async function saveSkills(userId: string, applicationId: string, input: z
 export async function generateCoverLetter(userId: string, applicationId: string) {
   const { app, revision, analysis, requirements } = await analysedRevision(userId, applicationId);
   return withLock(`letter:${revision.id}`, async () => {
-    const { approved, revision: withSuggestions } = await approvedCv(userId, applicationId);
+    const { approved, approvedText, revision: withSuggestions } = await approvedCv(userId, applicationId);
     const provider = providerFor(userId);
+    const body = approved.filter((s) => s.id !== "header"); // name and contact details stay here
     const letter = coverLetterSchema.parse(
-      await provider.generateCoverLetter({ company: app.company, role: app.role, applicationType: app.applicationType, requirements, coverage: analysis.coverage, approvedSections: approved }),
+      await provider.generateCoverLetter({ company: app.company, role: app.role, applicationType: app.applicationType, requirements, coverage: analysis.coverage, approvedSections: body }),
     );
+    const lineIds = new Set(allBlocks(body).map((b) => b.id));
+    letter.evidenceNotes = letter.evidenceNotes.filter((n) => lineIds.has(n.blockId) && requirements.some((r) => r.id === n.requirementId));
+    // The letter is a draft the user edits, so new details become a warning rather than blocking it.
+    const check = newFactCheck(letter.text.replace(/\[[^\]]*\]/g, ""), [approvedText, revision.jobAdvert, app.company, app.role, LETTER_WORDS].join("\n"));
+    if (check.verdict === "unsupported") letter.warnings.unshift(`Check before sending: ${check.reason.replace("found in the CV", "found in your CV or the advert")}`);
     const meta = { warnings: letter.warnings, evidenceNotes: letter.evidenceNotes, mode: provider.mode, provider: provider.name, generatedAt: new Date().toISOString() };
     const fields = { coverLetter: letter.text, coverLetterMeta: meta, snapshotFingerprint: approvedFingerprint(withSuggestions.suggestions) };
     await prisma.applicationPack.upsert({ where: { revisionId: revision.id }, create: { revisionId: revision.id, checkedIds: [], ...fields }, update: fields });
@@ -108,11 +119,19 @@ export async function savePack(userId: string, applicationId: string, input: z.i
 export async function generateQuestion(userId: string, applicationId: string) {
   const { app, analysis, requirements } = await analysedRevision(userId, applicationId);
   return withLock(`question:${applicationId}`, async () => {
-    const previous = await prisma.interviewAttempt.findMany({ where: { applicationId }, select: { questionId: true } });
+    const previous = await prisma.interviewAttempt.findMany({ where: { applicationId }, select: { questionId: true, question: true } });
     const provider = providerFor(userId);
     const q = interviewQuestionSchema.parse(
-      await provider.generateInterviewQuestion({ company: app.company, role: app.role, requirements, coverage: analysis.coverage, previousQuestionIds: previous.map((p) => p.questionId) }),
+      await provider.generateInterviewQuestion({
+        company: app.company,
+        role: app.role,
+        requirements,
+        coverage: analysis.coverage,
+        previousQuestionIds: previous.map((p) => p.questionId),
+        previousQuestions: previous.map((p) => p.question),
+      }),
     );
+    if (previous.some((p) => p.questionId === q.questionId)) q.questionId = `${q.questionId}-${previous.length + 1}`;
     return prisma.interviewAttempt.create({ data: { applicationId, ...q, mode: provider.mode, provider: provider.name } });
   });
 }
