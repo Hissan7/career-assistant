@@ -292,6 +292,50 @@ describe("live Step 5", () => {
     ]);
   });
 
+  it("researches with real search links only, never sends the CV, and keeps generic overviews claim-free", async () => {
+    const { id } = await analysedApp();
+    process.env.AI_PROVIDER = "openai";
+    process.env.OPENAI_API_KEY = "sk-test";
+    const careers = "https://www.example-robotics.test/careers";
+    const forum = "https://forum.example.test/thread/1";
+    const annotations = [
+      { type: "url_citation", url: `${careers}?utm_source=openai`, title: "Careers" },
+      { type: "url_citation", url: careers, title: "Careers again" },
+      { type: "url_citation", url: forum, title: "Forum" },
+    ];
+    const search = () =>
+      new Response(JSON.stringify({ status: "completed", output: [{ type: "web_search_call" }, { type: "message", content: [{ type: "output_text", text: "An online form, then an assessment centre.", annotations }] }] }), { status: 200 });
+    const src = (id: string, url: string, type: string) => ({ id, title: id, url, type, publishedAt: null, accessedAt: null, excerpt: "Says so.", mock: true });
+    const insights = {
+      isGeneric: false,
+      uncertainty: "Based on two pages.",
+      deadline: null,
+      stages: [{ id: "st1", order: 1, name: "Online form", description: "Apply online.", tips: ["Be concise."] }],
+      claims: [
+        { id: "c1", stageId: "st1", text: "There is an online form.", sourceIds: ["s1"], conflictsWith: [] },
+        { id: "c2", stageId: "st1", text: "Everyone gets an offer.", sourceIds: ["s9"], conflictsWith: [] },
+      ],
+      sources: [src("s1", "https://evil.example/phish", "official"), src("s2", forum, "anecdotal"), src("s9", "https://made-up.example", "official")],
+    };
+    const fetch = vi.fn().mockResolvedValueOnce(search()).mockResolvedValueOnce(reply(insights));
+    vi.stubGlobal("fetch", fetch);
+
+    const s = (await call(company.POST, "POST", "/x", undefined, { id })).data.state;
+    expect(s.research.mode).toBe("live");
+    expect(s.research.sources.map((x: { id: string; url: string; mock: boolean }) => [x.id, x.url, x.mock])).toEqual([
+      ["s1", careers, false], // the search's link, without tracking, not the model's
+      ["s2", forum, false],
+    ]);
+    expect(s.research.claims.map((c: { id: string }) => c.id)).toEqual(["c1"]); // the claim citing an invented source is gone
+    expect(JSON.parse(fetch.mock.calls[0][1].body).tools).toEqual([{ type: "web_search" }]);
+    for (const [, init] of fetch.mock.calls) expect(init.body).not.toContain("line-following");
+
+    // A generic overview (nothing found about this employer) keeps no claims.
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(search()).mockResolvedValueOnce(reply({ ...insights, isGeneric: true })));
+    const g = (await call(company.POST, "POST", "/x", undefined, { id })).data.state;
+    expect([g.research.isGeneric, g.research.claims.length]).toEqual([true, 0]);
+  });
+
   it("asks a new question each time and returns STAR feedback in order", async () => {
     const { id } = await analysedApp();
     process.env.AI_PROVIDER = "openai";

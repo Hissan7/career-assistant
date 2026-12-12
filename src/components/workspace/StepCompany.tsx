@@ -27,7 +27,7 @@ function SourceLabel({ source }: { source: Source }) {
   );
 }
 
-export function StepCompany({ state, setState }: StepProps) {
+export function StepCompany({ state, setState, aiLive }: StepProps) {
   const { pending, error, run } = useAction();
   const r = state.research;
   const a = state.application;
@@ -56,10 +56,18 @@ export function StepCompany({ state, setState }: StepProps) {
         The hiring stages for {a.role} at {a.company}. Every factual claim shows where it came from. General preparation tips are shown separately and are not claims about
         the company.
       </p>
-      <Alert tone="info" title="No web search">
-        This prototype does not search the web. The fictional Example Robotics Ltd has illustrative example data; any other company gets a generic process, with its actual
-        stages marked as unknown.
-      </Alert>
+      {aiLive ? (
+        <Alert tone="info" title="Live web search">
+          OpenAI searches the web for {a.company}&apos;s hiring process and summarises what it finds. Only the company name, role and application type are sent, never your
+          CV. Every claim links to a page the search found: Official means the company&apos;s own site, Anecdotal means candidate reports. Pages can be out of date, so
+          check the company&apos;s careers site before relying on dates.
+        </Alert>
+      ) : (
+        <Alert tone="info" title="No web search">
+          This prototype does not search the web. The fictional Example Robotics Ltd has illustrative example data; any other company gets a generic process, with its actual
+          stages marked as unknown.
+        </Alert>
+      )}
 
       {!r || r.stale ? (
         <Card className="space-y-3">
@@ -69,7 +77,7 @@ export function StepCompany({ state, setState }: StepProps) {
           </Button>
           {pending && (
             <p role="status" className="text-sm text-slate-600">
-              Preparing the illustrative overview (no web search is running)…
+              {aiLive ? "Searching the web and summarising what it finds (about 15 seconds)…" : "Preparing the illustrative overview (no web search is running)…"}
             </p>
           )}
         </Card>
@@ -78,7 +86,7 @@ export function StepCompany({ state, setState }: StepProps) {
 
       {r && (
         <>
-          <Alert tone="warning" title={r.isGeneric ? "Actual process unknown" : "Illustrative data"}>
+          <Alert tone="warning" title={r.isGeneric ? "Actual process unknown" : r.mode === "live" ? "Check before relying on this" : "Illustrative data"}>
             {r.uncertainty}
           </Alert>
           <p className="text-sm text-slate-700">
