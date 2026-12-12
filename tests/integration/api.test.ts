@@ -201,6 +201,46 @@ describe("review workflow", () => {
   });
 });
 
+describe("live analysis", () => {
+  it("withholds invented facts, rejects made-up coverage quotes and never sends contact details", async () => {
+    const created = await call(apps.POST, "POST", "/api/applications", { sample: true });
+    const id = created.data.id as string;
+    const i = await call(inputs.POST, "POST", "/x", { cvText: fixture("jane-doe-cv.txt"), jobAdvert: fixture("example-robotics-advert.txt"), details }, { id });
+    process.env.AI_PROVIDER = "openai";
+    process.env.OPENAI_API_KEY = "sk-test";
+    const bodies: string[] = [];
+    const reply = (name: string, data: unknown) => new Response(JSON.stringify({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(data) }] }] }), { status: 200 });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: { body: string }) => {
+        bodies.push(init.body);
+        const req = JSON.parse(init.body);
+        if (req.text.format.name === "GroundingResult") return reply("GroundingResult", { verdict: "supported", reason: "Looks fine.", verifiedEvidence: [] });
+        const data = JSON.parse(req.input[0].content.replace(/<\/?untrusted_data>/g, ""));
+        const [a, b] = data.cvLines.filter((l: { text: string }) => l.text.split(" ").length > 4);
+        return reply("CvAnalysis", {
+          suggestions: [
+            { blockId: a.id, requirementIds: [data.requirements[0].id], originalText: a.text, suggestedText: a.text.replace(/\.$/, "") + " as part of the team.", reason: "Clearer.", evidence: [{ blockId: a.id, quote: a.text }] },
+            { blockId: b.id, requirementIds: [], originalText: b.text, suggestedText: b.text + " using Kubernetes", reason: "Adds a skill.", evidence: [{ blockId: b.id, quote: b.text }] },
+          ],
+          coverage: [{ requirementId: data.requirements[0].id, status: "evidenced", evidence: [{ blockId: a.id, quote: "a quote that is not in the CV" }], missingKeywords: [] }],
+          formattingAdvice: [{ id: "length", message: "Fine." }],
+        });
+      }),
+    );
+
+    const r = await call(analyse.POST, "POST", "/x", { revisionId: i.data.revisionId }, { id });
+    expect(r.status).toBe(200);
+    expect(r.data.suggestions).toBe(1);
+    const analysis = r.data.state.revision.analysis;
+    expect(analysis.mode).toBe("live");
+    expect(analysis.withheld.map((w: { reason: string }) => w.reason).join(" ")).toMatch(/Kubernetes/);
+    expect(analysis.coverage[0].status).toBe("not_evidenced");
+    expect(bodies).toHaveLength(3); // one analysis, then both suggestions checked
+    for (const body of bodies) expect(body).not.toContain("jane.doe@example.com");
+  });
+});
+
 describe("live chat", () => {
   it("labels live replies, sends only same-mode history and drops unknown references", async () => {
     const { id, state } = await analysedApp();

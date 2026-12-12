@@ -28,6 +28,8 @@ export interface ReviewInput {
 export interface GroundingInput {
   suggestion: SuggestionDraft;
   cvText: string;
+  /** The CV as lines with ids (no header), so evidence can name its line. */
+  sections: CvSection[];
 }
 /** Company research never receives the CV: company and role are enough. */
 export interface CompanyInput {

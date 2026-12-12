@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { structureCv, extractRequirements } from "@/lib/documents/structure";
-import { newFactCheck, structuralCheck } from "@/lib/workflows/grounding";
+import { checkedCoverage, combinedGrounding, newFactCheck, structuralCheck } from "@/lib/workflows/grounding";
 import { fixture } from "../helpers";
 
 const cv = fixture("jane-doe-cv.txt");
@@ -55,5 +55,60 @@ describe("structuralCheck", () => {
     ["no change", { suggestedText: original }],
   ])("rejects %s", (_name, patch) => {
     expect(structuralCheck({ ...draft, ...patch }, sections, requirements)).not.toBeNull();
+  });
+});
+
+describe("newFactCheck numbers", () => {
+  it("treats a number at the end of a sentence as the same fact, but still catches new numbers", () => {
+    expect(newFactCheck("BSc in Artificial Intelligence, 2021 to 2024.", "BSc Artificial Intelligence, 2021 to 2024").verdict).not.toBe("unsupported");
+    expect(newFactCheck("Improved speed by 3.5%.", "Improved speed").verdict).toBe("unsupported");
+    expect(newFactCheck("Scored 1,200 points.", "Scored 1,200 points").verdict).not.toBe("unsupported");
+  });
+});
+
+describe("combinedGrounding", () => {
+  const sections = [{ id: "s1", title: "Experience", blocks: [{ id: "b1", text: "Worked on a Python data project", bullet: true }] }];
+  const cv = "Worked on a Python data project";
+
+  it("lets the rule check overrule a provider that misses an invented skill", () => {
+    const r = combinedGrounding({ verdict: "supported", reason: "fine", verifiedEvidence: [] }, "Developed a Python and Kubernetes data project", cv, sections);
+    expect(r.verdict).toBe("unsupported");
+    expect(r.reason).toMatch(/Kubernetes/);
+  });
+
+  it("keeps a stricter provider verdict and drops evidence that does not quote the CV", () => {
+    const r = combinedGrounding(
+      { verdict: "uncertain", reason: "overstates", verifiedEvidence: [{ blockId: "b1", quote: "Python data project" }, { blockId: "b1", quote: "invented" }] },
+      "Developed a Python data project",
+      cv,
+      sections,
+    );
+    expect([r.verdict, r.reason]).toEqual(["uncertain", "overstates"]);
+    expect(r.verifiedEvidence).toEqual([{ blockId: "b1", quote: "Python data project" }]);
+  });
+});
+
+describe("checkedCoverage", () => {
+  const sections = [
+    { id: "header", title: "", blocks: [{ id: "h1", text: "Jane Doe, Python expert", bullet: false }] },
+    { id: "s1", title: "Experience", blocks: [{ id: "b1", text: "Built a Python tool", bullet: true }] },
+  ];
+  const reqs = ["r1", "r2", "r3"].map((id) => ({ id, text: "Python", importance: "required" as const, keywords: ["python"] }));
+
+  it("keeps exact quotes, downgrades unsupported claims and fills in missing requirements", () => {
+    const out = checkedCoverage(
+      [
+        { requirementId: "r1", status: "evidenced", evidence: [{ blockId: "b1", quote: "Python tool" }], missingKeywords: [] },
+        { requirementId: "r2", status: "evidenced", evidence: [{ blockId: "h1", quote: "Python expert" }, { blockId: "b1", quote: "made up" }], missingKeywords: [] },
+        { requirementId: "unknown", status: "evidenced", evidence: [], missingKeywords: [] },
+      ],
+      sections,
+      reqs,
+    );
+    expect(out.map((c) => [c.requirementId, c.status, c.evidence.length])).toEqual([
+      ["r1", "evidenced", 1],
+      ["r2", "not_evidenced", 0], // the header is never evidence, and invented quotes don't count
+      ["r3", "not_evidenced", 0],
+    ]);
   });
 });

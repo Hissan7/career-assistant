@@ -6,7 +6,7 @@ import { computeCoverage, extractRequirements, renderCvText, structureCv } from 
 import { textWarnings } from "@/lib/documents/parse";
 import { ApiError, LIMITS, notFound, withLock } from "@/lib/security/api";
 import { detailsSchema, getOwned, providerFor, type RevisionAnalysis } from "@/lib/workflows/applications";
-import { newFactCheck, structuralCheck } from "@/lib/workflows/grounding";
+import { checkedCoverage, combinedGrounding, newFactCheck, structuralCheck } from "@/lib/workflows/grounding";
 
 export const inputsSchema = z.object({
   cvText: z.string(),
@@ -65,25 +65,34 @@ export async function analyseRevision(userId: string, applicationId: string, rev
 
   return withLock(`analyse:${revisionId}`, async () => {
     const provider = providerFor(userId);
-    const coverage = computeCoverage(sections, requirements);
-    const analysis = cvAnalysisSchema.parse(await provider.analyseCV({ sections, requirements, coverage, cvText: revision.cvText }));
+    // Name and contact details (the header) are never sent to the provider.
+    const body = sections.filter((s) => s.id !== "header");
+    const cvBody = renderCvText(body);
+    const analysis = cvAnalysisSchema.parse(await provider.analyseCV({ sections: body, requirements, coverage: computeCoverage(sections, requirements), cvText: cvBody }));
+    const coverage = checkedCoverage(analysis.coverage, sections, requirements);
 
-    const accepted = [];
     const withheld: RevisionAnalysis["withheld"] = [];
+    const candidates = analysis.suggestions.filter((draft) => {
+      const problem = structuralCheck(draft, sections, requirements);
+      if (problem) withheld.push({ blockId: draft.blockId, reason: problem });
+      return !problem;
+    });
+    // Checked in parallel; the stricter of the provider's verdict and the rule check wins.
+    const verdicts = await Promise.all(
+      candidates.map(async (draft) =>
+        combinedGrounding(groundingResultSchema.parse(await provider.checkGrounding({ suggestion: draft, cvText: cvBody, sections: body })), draft.suggestedText, revision.cvText, sections),
+      ),
+    );
+    const accepted = [];
     const seenBlocks = new Set<string>();
-    for (const draft of analysis.suggestions) {
-      const problem = seenBlocks.has(draft.blockId) ? "Overlaps another suggestion for the same line." : structuralCheck(draft, sections, requirements);
-      if (problem) {
-        withheld.push({ blockId: draft.blockId, reason: problem });
-        continue;
+    for (const [i, draft] of candidates.entries()) {
+      const grounding = verdicts[i];
+      if (grounding.verdict === "unsupported") withheld.push({ blockId: draft.blockId, reason: grounding.reason });
+      else if (seenBlocks.has(draft.blockId)) withheld.push({ blockId: draft.blockId, reason: "Overlaps another suggestion for the same line." });
+      else {
+        seenBlocks.add(draft.blockId);
+        accepted.push({ draft, grounding });
       }
-      const grounding = groundingResultSchema.parse(await provider.checkGrounding({ suggestion: draft, cvText: revision.cvText }));
-      if (grounding.verdict === "unsupported") {
-        withheld.push({ blockId: draft.blockId, reason: grounding.reason });
-        continue;
-      }
-      seenBlocks.add(draft.blockId);
-      accepted.push({ draft, grounding });
     }
 
     const meta = { mode: provider.mode, provider: provider.name, generatedAt: new Date().toISOString() };

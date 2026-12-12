@@ -1,4 +1,4 @@
-import type { CvSection, GroundingResult, Requirement, SuggestionDraft } from "@/lib/ai/schemas";
+import type { Coverage, CvSection, GroundingResult, Requirement, SuggestionDraft } from "@/lib/ai/schemas";
 import { allBlocks } from "@/lib/documents/structure";
 import { skillsIn } from "@/lib/workflows/lexicon";
 
@@ -15,7 +15,8 @@ const ALLOWED_NEW_WORDS = new Set(
 const QUALIFICATION = /\b(phd|doctorate|dphil|msc|mba|ma|meng|beng|bsc|certified|certificate|certification|award(ed)?|first[- ]class|distinction|honours|chartered|professor|lecturer)\b/i;
 
 function words(text: string): string[] {
-  return text.match(/[A-Za-z][A-Za-z+#'-]*|\d[\d.,%]*|[£$€%]/g) ?? [];
+  // Numbers stop before trailing punctuation, so "2024." at the end of a sentence is the same fact as "2024".
+  return text.match(/[A-Za-z][A-Za-z+#'-]*|\d+(?:[.,]\d+)*%?|[£$€%]/g) ?? [];
 }
 
 export function newFactCheck(proposed: string, sourceCv: string): GroundingResult {
@@ -63,4 +64,30 @@ export function structuralCheck(draft: SuggestionDraft, sections: CvSection[], r
     if (text === undefined || !text.includes(e.quote)) return "Evidence quote does not match the CV exactly.";
   }
   return null;
+}
+
+const STRICTNESS: Record<GroundingResult["verdict"], number> = { supported: 0, uncertain: 1, unsupported: 2 };
+
+/** Combine the provider's verdict with the rule check: the stricter one wins, and evidence must quote the CV exactly. */
+export function combinedGrounding(fromProvider: GroundingResult, suggestedText: string, sourceCv: string, sections: CvSection[]): GroundingResult {
+  const rules = newFactCheck(suggestedText, sourceCv);
+  const winner = STRICTNESS[rules.verdict] > STRICTNESS[fromProvider.verdict] ? rules : fromProvider;
+  const blocks = new Map(allBlocks(sections).map((b) => [b.id, b.text]));
+  return {
+    verdict: winner.verdict,
+    reason: winner.reason,
+    verifiedEvidence: fromProvider.verifiedEvidence.filter((e) => blocks.get(e.blockId)?.includes(e.quote)),
+  };
+}
+
+/** Keep only coverage the CV supports: one entry per known requirement, quotes copied exactly from non-header lines. */
+export function checkedCoverage(proposed: Coverage[], sections: CvSection[], requirements: Requirement[]): Coverage[] {
+  const blocks = new Map(allBlocks(sections).filter((b) => b.sectionId !== "header").map((b) => [b.id, b.text]));
+  return requirements.map((req) => {
+    const c = proposed.find((x) => x.requirementId === req.id);
+    const evidence = (c?.evidence ?? []).filter((e) => blocks.get(e.blockId)?.includes(e.quote)).slice(0, 5);
+    // A claim of evidence with no valid quote is not evidence.
+    const status = c && (evidence.length || c.status === "not_evidenced") ? c.status : "not_evidenced";
+    return { requirementId: req.id, status, evidence, missingKeywords: c?.missingKeywords ?? req.keywords };
+  });
 }
