@@ -265,6 +265,33 @@ describe("live Step 5", () => {
     expect(fetch.mock.calls[0][1].body).not.toContain("jane.doe@example.com");
   });
 
+  it("keeps skill gaps to unevidenced requirements, with the app's ids and no invented links", async () => {
+    const { id, state } = await analysedApp();
+    const coverage = state.revision.analysis.coverage as { requirementId: string; status: string }[];
+    const evidenced = coverage.find((c) => c.status === "evidenced")!.requirementId;
+    const gap = coverage.find((c) => c.status !== "evidenced")!;
+    process.env.AI_PROVIDER = "openai";
+    process.env.OPENAI_API_KEY = "sk-test";
+    const rec = { id: "x", title: "Free tutorial", type: "tutorial", estimatedHours: 8, costCategory: "free", selfPaced: true, reason: "Builds evidence.", url: "https://invented.example/course" };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        reply({
+          gaps: [
+            { requirementId: gap.requirementId, status: "evidenced", evidence: [], recommendations: [rec, { ...rec, id: "x" }] },
+            { requirementId: evidenced, status: "not_evidenced", evidence: [], recommendations: [rec] },
+          ],
+        }),
+      ),
+    );
+    const s = (await call(skills.POST, "POST", "/x", undefined, { id })).data.state;
+    expect(s.skills.gaps.map((g: { requirementId: string; status: string }) => [g.requirementId, g.status])).toEqual([[gap.requirementId, gap.status]]);
+    expect(s.skills.gaps[0].recommendations.map((r: { id: string; url: string | null }) => [r.id, r.url])).toEqual([
+      [`${gap.requirementId}-1`, null],
+      [`${gap.requirementId}-2`, null],
+    ]);
+  });
+
   it("asks a new question each time and returns STAR feedback in order", async () => {
     const { id } = await analysedApp();
     process.env.AI_PROVIDER = "openai";

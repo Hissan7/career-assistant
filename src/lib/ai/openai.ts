@@ -6,16 +6,18 @@ import {
   groundingResultSchema,
   interviewFeedbackSchema,
   interviewQuestionSchema,
+  skillGapSchema,
   type ChatReply,
   type CoverLetter,
   type CvAnalysis,
   type GroundingResult,
   type InterviewFeedback,
   type InterviewQuestion,
+  type SkillGap,
 } from "@/lib/ai/schemas";
 import { allBlocks } from "@/lib/documents/structure";
 import { buildPrompt, type PromptTask } from "@/lib/ai/prompts";
-import type { AIProvider, ChatInput, GroundingInput, InterviewAnswerInput, InterviewInput, PackInput, ReviewInput } from "@/lib/ai/provider";
+import type { AIProvider, ChatInput, GapInput, GroundingInput, InterviewAnswerInput, InterviewInput, PackInput, ReviewInput } from "@/lib/ai/provider";
 import { ApiError } from "@/lib/security/api";
 
 // Live provider: the OpenAI Responses API with Structured Outputs. Every result is still
@@ -54,6 +56,8 @@ const COVER_LETTER_GUIDE = `Write an editable UK cover letter draft of 250 to 40
 const QUESTION_GUIDE = `Ask one interview question a UK graduate employer might ask for this role. Prefer a requirement the CV evidences, so the candidate can practise talking about real experience, or a common competency (teamwork, problem solving, learning, motivation). Do not repeat or closely rephrase any of previousQuestions. questionId: a short slug such as "q-teamwork". competency: a short label such as "Teamwork".`;
 
 const FEEDBACK_GUIDE = `Give feedback on the candidate's answer using STAR. star: exactly four items in the order situation, task, action, result; present is true only if the answer clearly includes that part; comment: one sentence. strengths: what works well. missingElements: the STAR parts that are not present. advice: two to four specific, constructive points. Never invent experiences or suggest details the candidate did not give; keep missing evidence separate from weak structure. Never score employability or predict outcomes. limitations: one sentence on what this feedback cannot judge, such as whether the example is true.`;
+
+const SKILLS_GUIDE = `For each requirement whose coverage is partial or not_evidenced, and only those, suggest two to four ways the candidate could build and show evidence of it: a mix of types (course, project, tutorial, certificate) with at least one free, self-paced option. Fit their hours per week, budget, exam constraints and goals where you can. title: describe the activity; you may name well-known free resources such as official documentation or tutorials, but never invent course names, providers, prices or dates. estimatedHours: a realistic estimate. costCategory: free, low (under about £50) or paid; a free trial of a paid service is paid. reason: one sentence on how it builds evidence for this requirement. url: always null. Missing evidence in a CV is not missing ability: never imply the candidate can't do something.`;
 
 /** CV lines as data for the model: id, section and text (the header is never included). */
 const cvLines = (sections: ReviewInput["sections"]) => allBlocks(sections).map((b) => ({ id: b.id, section: b.sectionTitle, text: b.text }));
@@ -224,11 +228,22 @@ export class OpenAIProvider implements AIProvider {
     return { ...feedback, star: star as InterviewFeedback["star"] };
   }
 
+  async analyseSkillGaps({ requirements, coverage, preferences }: GapInput): Promise<SkillGap[]> {
+    const { gaps } = await this.structured({
+      task: "skills",
+      name: "SkillGaps",
+      schema: z.object({ gaps: z.array(skillGapSchema) }),
+      data: { requirements, coverage: coverage.map(({ requirementId, status, missingKeywords }) => ({ requirementId, status, missingKeywords })), preferences },
+      guide: SKILLS_GUIDE,
+      maxOutputTokens: 5_000,
+      errorMessage: "The AI couldn't plan your skills just now. Please try again.",
+    });
+    // Ids are the app's, and links are dropped: this step doesn't search, so any URL would be invented.
+    return gaps.map((g) => ({ ...g, recommendations: g.recommendations.map((r, i) => ({ ...r, id: `${g.requirementId}-${i + 1}`, url: null })) }));
+  }
+
   // The stages are built phase by phase; until then they fail explicitly, never with mock output.
   async researchCompany(): Promise<never> {
-    throw notYet();
-  }
-  async analyseSkillGaps(): Promise<never> {
     throw notYet();
   }
 }

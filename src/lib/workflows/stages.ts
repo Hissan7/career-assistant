@@ -50,11 +50,16 @@ export async function generateResearch(userId: string, applicationId: string) {
 }
 
 export async function generateSkills(userId: string, applicationId: string) {
-  const { revision, analysis, requirements } = await analysedRevision(userId, applicationId);
+  const { app, revision, analysis, requirements } = await analysedRevision(userId, applicationId);
   return withLock(`skills:${revision.id}`, async () => {
     const provider = providerFor(userId);
-    const gaps = z.array(skillGapSchema).parse(await provider.analyseSkillGaps({ requirements, coverage: analysis.coverage }));
-    const valid = gaps.filter((g) => requirements.some((r) => r.id === g.requirementId));
+    const preferences = { hoursPerWeek: app.hoursPerWeek, budget: app.budget, examConstraints: app.examConstraints, goals: app.goals };
+    const gaps = z.array(skillGapSchema).parse(await provider.analyseSkillGaps({ requirements, coverage: analysis.coverage, preferences }));
+    // One gap per requirement the CV doesn't fully evidence; status and evidence come from Step 1's checked coverage.
+    const valid = analysis.coverage.flatMap((c) => {
+      const g = gaps.find((x) => x.requirementId === c.requirementId);
+      return g && c.status !== "evidenced" ? [{ ...g, status: c.status, evidence: c.evidence }] : [];
+    });
     const fields = { gaps: valid as object[], mode: provider.mode, provider: provider.name, generatedAt: new Date() };
     await prisma.skillAnalysis.upsert({ where: { revisionId: revision.id }, create: { revisionId: revision.id, selectedIds: [], ...fields }, update: fields });
   });

@@ -40,6 +40,8 @@ export interface CompanyInput {
 export interface GapInput {
   requirements: Requirement[];
   coverage: Coverage[];
+  /** The user's constraints and goals, so live suggestions can fit them. */
+  preferences: { hoursPerWeek: number; budget: string; examConstraints: boolean; goals: string };
 }
 export interface PackInput {
   company: string;

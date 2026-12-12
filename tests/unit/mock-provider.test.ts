@@ -91,7 +91,7 @@ describe("MockAIProvider other outputs", () => {
 
   it("suggests at least one free, short, self-paced option per gap", async () => {
     const { requirements, coverage } = await analyse(fixture("jane-doe-cv.txt"));
-    const gaps = (await provider.analyseSkillGaps({ requirements, coverage })).map((g) => skillGapSchema.parse(g));
+    const gaps = (await provider.analyseSkillGaps({ requirements, coverage, preferences: { hoursPerWeek: 5, budget: "free", examConstraints: false, goals: "" } })).map((g) => skillGapSchema.parse(g));
     expect(gaps.map((g) => g.requirementId)).toEqual(["cpp", "ros-2"]);
     for (const g of gaps) expect(g.recommendations.some((r) => r.costCategory === "free" && r.selfPaced && r.estimatedHours <= 20 && r.url === null)).toBe(true);
   });
