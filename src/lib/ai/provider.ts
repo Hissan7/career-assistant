@@ -84,6 +84,8 @@ export interface ChatInput {
 export interface AIProvider {
   readonly mode: Mode;
   readonly name: string;
+  /** Requirements in a job advert. Ids are set by the provider and must be unique. */
+  extractRequirements(input: { jobAdvert: string }): Promise<Requirement[]>;
   analyseCV(input: ReviewInput): Promise<CvAnalysis>;
   checkGrounding(input: GroundingInput): Promise<GroundingResult>;
   researchCompany(input: CompanyInput): Promise<CompanyInsights>;

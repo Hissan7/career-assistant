@@ -202,6 +202,27 @@ describe("review workflow", () => {
 });
 
 describe("live analysis", () => {
+  it("extracts requirements with the app's ids, and doesn't call again for unchanged text", async () => {
+    const created = await call(apps.POST, "POST", "/api/applications", { sample: true });
+    const id = created.data.id as string;
+    process.env.AI_PROVIDER = "openai";
+    process.env.OPENAI_API_KEY = "sk-test";
+    const req = (text: string, importance: string) => ({ text, importance, keywords: ["C++", "robotics"] });
+    const extracted = { requirements: [req("Experience with C++", "required"), req("Experience with C++", "required"), req("Knowledge of ROS 2", "preferred")] };
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(extracted) }] }] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+    const body = { cvText: fixture("jane-doe-cv.txt"), jobAdvert: "We need someone who has experience with C++ and ideally knows ROS 2. Apply by Friday.", details };
+    const first = await call(inputs.POST, "POST", "/x", body, { id });
+    expect(first.status).toBe(200);
+    expect(first.data.state.revision.requirements.map((r: { id: string; importance: string; keywords: string[] }) => [r.id, r.importance, r.keywords])).toEqual([
+      ["r1", "required", ["c++", "robotics"]],
+      ["r2", "preferred", ["c++", "robotics"]],
+    ]);
+    expect(fetch.mock.calls[0][1].body).not.toContain("jane.doe@example.com"); // only the advert is sent
+    await call(inputs.POST, "POST", "/x", body, { id });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("withholds invented facts, rejects made-up coverage quotes and never sends contact details", async () => {
     const created = await call(apps.POST, "POST", "/api/applications", { sample: true });
     const id = created.data.id as string;

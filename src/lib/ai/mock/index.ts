@@ -18,10 +18,11 @@ import type {
   InterviewFeedback,
   InterviewQuestion,
   Recommendation,
+  Requirement,
   SkillGap,
   SuggestionDraft,
 } from "@/lib/ai/schemas";
-import { allBlocks } from "@/lib/documents/structure";
+import { allBlocks, extractRequirements } from "@/lib/documents/structure";
 import { newFactCheck } from "@/lib/workflows/grounding";
 import { keywordLabel, SKILLS } from "@/lib/workflows/lexicon";
 import { exampleRoboticsInsights, genericInsights } from "@/lib/ai/mock/company-fixtures";
@@ -116,6 +117,10 @@ const STAR_TEXT = {
 export class MockAIProvider implements AIProvider {
   readonly mode = "mock" as const;
   readonly name = "mock-deterministic";
+
+  async extractRequirements({ jobAdvert }: { jobAdvert: string }): Promise<Requirement[]> {
+    return extractRequirements(jobAdvert);
+  }
 
   async analyseCV({ sections, requirements, coverage, cvText }: ReviewInput): Promise<CvAnalysis> {
     const suggestions: SuggestionDraft[] = [];

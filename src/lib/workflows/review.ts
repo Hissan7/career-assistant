@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { cvAnalysisSchema, groundingResultSchema, type CvSection, type Requirement } from "@/lib/ai/schemas";
+import { cvAnalysisSchema, groundingResultSchema, requirementSchema, type CvSection, type Requirement } from "@/lib/ai/schemas";
 import { prisma } from "@/lib/db";
 import { MergeError, applyApproved } from "@/lib/documents/merge";
-import { computeCoverage, extractRequirements, renderCvText, structureCv } from "@/lib/documents/structure";
+import { computeCoverage, renderCvText, structureCv } from "@/lib/documents/structure";
 import { textWarnings } from "@/lib/documents/parse";
 import { ApiError, LIMITS, notFound, withLock } from "@/lib/security/api";
 import { detailsSchema, getOwned, providerFor, type RevisionAnalysis } from "@/lib/workflows/applications";
@@ -30,15 +30,17 @@ export async function confirmInputs(userId: string, applicationId: string, input
   await prisma.application.update({ where: { id: app.id }, data: { ...details, deadline: deadline ? new Date(deadline) : null } });
 
   const current = app.currentRevisionId ? await prisma.inputRevision.findUnique({ where: { id: app.currentRevisionId } }) : null;
+  const unchanged = current && current.cvText === cvText && current.jobAdvert === jobAdvert;
   const sections = structureCv(cvText);
-  const requirements = extractRequirements(jobAdvert);
+  // Unchanged text keeps its requirements, so nothing is sent to the provider again.
+  const requirements = unchanged
+    ? (current.requirements as Requirement[])
+    : z.array(requirementSchema).parse(await providerFor(userId).extractRequirements({ jobAdvert }));
   const warnings = textWarnings(cvText + "\n" + jobAdvert);
   if (!requirements.length) warnings.push("No requirements were detected in the advert. Requirements listed as bullet points work best.");
   if (sections.length <= 1) warnings.push("No CV headings were detected. Headings such as EDUCATION, EXPERIENCE and SKILLS help.");
 
-  if (current && current.cvText === cvText && current.jobAdvert === jobAdvert) {
-    return { revisionId: current.id, number: current.number, changed: false, warnings };
-  }
+  if (unchanged) return { revisionId: current.id, number: current.number, changed: false, warnings };
   const revision = await prisma.$transaction(async (tx) => {
     const created = await tx.inputRevision.create({
       data: { applicationId: app.id, number: (current?.number ?? 0) + 1, cvText, jobAdvert, cvSections: sections, requirements },
