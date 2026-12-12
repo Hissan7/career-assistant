@@ -16,6 +16,16 @@ export default defineConfig({
     url: `http://localhost:${PORT}`,
     timeout: 180_000,
     reuseExistingServer: false,
-    env: { DATABASE_URL: "file:./e2e.db", AUTH_SECRET: "e2e-secret-e2e-secret-e2e-secret-012345", AI_PROVIDER: "mock", STUDY_LOGGING: "on" },
+    // Blank, not unset, so values from .env can't fill them in: e2e must never reach Turso or OpenAI.
+    env: {
+      DATABASE_URL: "file:./e2e.db",
+      AUTH_SECRET: "e2e-secret-e2e-secret-e2e-secret-012345",
+      AI_PROVIDER: "mock",
+      CHAT_PROVIDER: "mock",
+      OPENAI_API_KEY: "",
+      TURSO_DATABASE_URL: "",
+      TURSO_AUTH_TOKEN: "",
+      STUDY_LOGGING: "on",
+    },
   },
 });

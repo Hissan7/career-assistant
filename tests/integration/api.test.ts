@@ -209,7 +209,7 @@ describe("live analysis", () => {
     process.env.OPENAI_API_KEY = "sk-test";
     const req = (text: string, importance: string) => ({ text, importance, keywords: ["C++", "robotics"] });
     const extracted = { requirements: [req("Experience with C++", "required"), req("Experience with C++", "required"), req("Knowledge of ROS 2", "preferred")] };
-    const fetch = vi.fn(async () => new Response(JSON.stringify({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(extracted) }] }] }), { status: 200 }));
+    const fetch = vi.fn<(url: string, init: { body: string }) => Promise<Response>>(async () => new Response(JSON.stringify({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(extracted) }] }] }), { status: 200 }));
     vi.stubGlobal("fetch", fetch);
     const body = { cvText: fixture("jane-doe-cv.txt"), jobAdvert: "We need someone who has experience with C++ and ideally knows ROS 2. Apply by Friday.", details };
     const first = await call(inputs.POST, "POST", "/x", body, { id });

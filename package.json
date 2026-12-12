@@ -12,6 +12,7 @@
     "db:seed": "tsx --env-file=.env prisma/seed.ts",
     "db:reset": "prisma migrate reset --force",
     "db:turso": "tsx prisma/turso-migrate.mts",
+    "eval:live": "tsx --env-file=.env scripts/live-eval.mts",
     "setup": "prisma migrate deploy && npm run db:seed",
     "test": "vitest run",
     "test:e2e": "playwright test",
