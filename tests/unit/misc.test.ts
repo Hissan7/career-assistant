@@ -1,3 +1,4 @@
+import { isActionRequest } from "@/lib/ai/guards";
 import { describe, expect, it } from "vitest";
 import { getProvider, ProviderConfigError } from "@/lib/ai/provider";
 import { buildPrompt, SHARED_INSTRUCTION } from "@/lib/ai/prompts";
@@ -67,5 +68,12 @@ describe("rateRecommendation", () => {
   });
   it("handles zero weekly hours", () => {
     expect(rateRecommendation(rec, { budget: "any", hoursPerWeek: 0, examConstraints: false }).why).toEqual(["no weekly hours available"]);
+  });
+});
+
+describe("chat action guard", () => {
+  it("catches requests to act, not questions", () => {
+    for (const m of ["Accept all suggestions for me", "please reject every suggestion", "Can you edit my CV", "tick the checklist for me"]) expect(isActionRequest(m)).toBe(true);
+    for (const m of ["What does this mean for me?", "Why was suggestion 2 made?", "What are my skill gaps?"]) expect(isActionRequest(m)).toBe(false);
   });
 });

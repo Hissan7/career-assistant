@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ACTION_REFUSAL, isActionRequest } from "@/lib/ai/guards";
 import { getChatProvider, type ChatContext } from "@/lib/ai/provider";
 import {
   chatReplySchema,
@@ -17,6 +18,7 @@ import { ApiError, LIMITS, notFound, rateLimit, withLock } from "@/lib/security/
 import { safeHttpUrl } from "@/lib/security/url";
 import { getOwned, providerFor, type RevisionAnalysis } from "@/lib/workflows/applications";
 import { newFactCheck } from "@/lib/workflows/grounding";
+import { skillsIn } from "@/lib/workflows/lexicon";
 import { approvedCv, currentRevision } from "@/lib/workflows/review";
 
 // Standard letter wording, so the fact check doesn't flag it as new details.
@@ -97,8 +99,13 @@ export async function generateCoverLetter(userId: string, applicationId: string)
     const lineIds = new Set(allBlocks(body).map((b) => b.id));
     letter.evidenceNotes = letter.evidenceNotes.filter((n) => lineIds.has(n.blockId) && requirements.some((r) => r.id === n.requirementId));
     // The letter is a draft the user edits, so new details become a warning rather than blocking it.
-    const check = newFactCheck(letter.text.replace(/\[[^\]]*\]/g, ""), [approvedText, revision.jobAdvert, app.company, app.role, LETTER_WORDS].join("\n"));
+    const prose = letter.text.replace(/\[[^\]]*\]/g, "").replace(/Hiring Team/gi, "");
+    const check = newFactCheck(prose, [approvedText, revision.jobAdvert, app.company, app.role, LETTER_WORDS].join("\n"));
     if (check.verdict === "unsupported") letter.warnings.unshift(`Check before sending: ${check.reason.replace("found in the CV", "found in your CV or the advert")}`);
+    // Advert skills pass the check above, so skills the CV doesn't show get their own warning.
+    const cvSkills = new Set(skillsIn(approvedText).map((k) => k.key));
+    const unshown = skillsIn(prose).filter((k) => !cvSkills.has(k.key)).map((k) => k.label);
+    if (unshown.length) letter.warnings.unshift(`Check before sending: the letter mentions ${unshown.join(", ")}, which your CV doesn't show. Remove it, or make sure the letter doesn't claim it.`);
     const meta = { warnings: letter.warnings, evidenceNotes: letter.evidenceNotes, mode: provider.mode, provider: provider.name, generatedAt: new Date().toISOString() };
     const fields = { coverLetter: letter.text, coverLetterMeta: meta, snapshotFingerprint: approvedFingerprint(withSuggestions.suggestions) };
     await prisma.applicationPack.upsert({ where: { revisionId: revision.id }, create: { revisionId: revision.id, checkedIds: [], ...fields }, update: fields });
@@ -197,7 +204,10 @@ export async function chat(userId: string, applicationId: string, input: z.infer
     .reverse()
     .map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
 
-  const reply = chatReplySchema.parse(await provider.chat({ message: input.message, history, context }));
+  // Requests to act are answered by the app, so no model can claim it changed the application.
+  const reply = isActionRequest(input.message)
+    ? { reply: ACTION_REFUSAL, references: [], limitations: null }
+    : chatReplySchema.parse(await provider.chat({ message: input.message, history, context }));
   // Keep only references to things that exist in this application.
   const known = new Set([...context.suggestions.map((s) => s.id), ...context.requirements.map((r) => r.id), "1", "2", "3", "4", "5"]);
   reply.references = reply.references.filter((r) => known.has(r.id));

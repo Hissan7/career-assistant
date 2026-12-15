@@ -273,7 +273,7 @@ describe("live Step 5", () => {
       const data = JSON.parse(JSON.parse(init.body).input[0].content.replace(/<\/?untrusted_data>/g, ""));
       const line = data.approvedCvLines[0];
       return reply({
-        text: "Dear Hiring Team at Example Robotics Ltd,\n\nI built a robot with Kubernetes.\n\n[Why you want to join, in your own words]\n\nYours sincerely,\n[Your name]",
+        text: "Dear Hiring Team at Example Robotics Ltd,\n\nI built a robot with Kubernetes. I have yet to gain experience with C++.\n\n[Why you want to join, in your own words]\n\nYours sincerely,\n[Your name]",
         evidenceNotes: [{ requirementId: data.requirements[0].id, blockId: line.id }, { requirementId: data.requirements[0].id, blockId: "invented-line" }],
         warnings: ["Rewrite it in your own voice."],
       });
@@ -281,7 +281,8 @@ describe("live Step 5", () => {
     vi.stubGlobal("fetch", fetch);
     const s = (await call(letter.POST, "POST", "/x", undefined, { id })).data.state;
     expect(s.pack.meta.mode).toBe("live");
-    expect(s.pack.meta.warnings[0]).toMatch(/Check before sending.*Kubernetes/);
+    expect(s.pack.meta.warnings.join(" ")).toMatch(/Check before sending.*Kubernetes/);
+    expect(s.pack.meta.warnings.join(" ")).toMatch(/mentions C\+\+, which your CV doesn't show/); // an advert skill the CV lacks
     expect(s.pack.meta.evidenceNotes).toHaveLength(1);
     expect(fetch.mock.calls[0][1].body).not.toContain("jane.doe@example.com");
   });
@@ -299,7 +300,7 @@ describe("live Step 5", () => {
       vi.fn(async () =>
         reply({
           gaps: [
-            { requirementId: gap.requirementId, status: "evidenced", evidence: [], recommendations: [rec, { ...rec, id: "x" }] },
+            { requirementId: gap.requirementId, status: "evidenced", evidence: [], recommendations: [rec, { ...rec, id: "x", title: "ROS 2 course (free trial)" }] },
             { requirementId: evidenced, status: "not_evidenced", evidence: [], recommendations: [rec] },
           ],
         }),
@@ -311,6 +312,7 @@ describe("live Step 5", () => {
       [`${gap.requirementId}-1`, null],
       [`${gap.requirementId}-2`, null],
     ]);
+    expect(s.skills.gaps[0].recommendations[1].costCategory).toBe("paid"); // a free trial is paid
   });
 
   it("researches with real search links only, never sends the CV, and keeps generic overviews claim-free", async () => {
@@ -323,6 +325,7 @@ describe("live Step 5", () => {
       { type: "url_citation", url: `${careers}?utm_source=openai`, title: "Careers" },
       { type: "url_citation", url: careers, title: "Careers again" },
       { type: "url_citation", url: forum, title: "Forum" },
+      { type: "url_citation", url: "https://www.youtube.com/watch?v=1", title: "Video" },
     ];
     const search = () =>
       new Response(JSON.stringify({ status: "completed", output: [{ type: "web_search_call" }, { type: "message", content: [{ type: "output_text", text: "An online form, then an assessment centre.", annotations }] }] }), { status: 200 });
@@ -336,16 +339,17 @@ describe("live Step 5", () => {
         { id: "c1", stageId: "st1", text: "There is an online form.", sourceIds: ["s1"], conflictsWith: [] },
         { id: "c2", stageId: "st1", text: "Everyone gets an offer.", sourceIds: ["s9"], conflictsWith: [] },
       ],
-      sources: [src("s1", "https://evil.example/phish", "official"), src("s2", forum, "anecdotal"), src("s9", "https://made-up.example", "official")],
+      sources: [src("s1", "https://evil.example/phish", "official"), src("s2", forum, "anecdotal"), src("s3", "https://www.youtube.com/watch?v=1", "official"), src("s9", "https://made-up.example", "official")],
     };
     const fetch = vi.fn().mockResolvedValueOnce(search()).mockResolvedValueOnce(reply(insights));
     vi.stubGlobal("fetch", fetch);
 
     const s = (await call(company.POST, "POST", "/x", undefined, { id })).data.state;
     expect(s.research.mode).toBe("live");
-    expect(s.research.sources.map((x: { id: string; url: string; mock: boolean }) => [x.id, x.url, x.mock])).toEqual([
-      ["s1", careers, false], // the search's link, without tracking, not the model's
-      ["s2", forum, false],
+    expect(s.research.sources.map((x: { id: string; url: string; type: string; mock: boolean }) => [x.id, x.url, x.type, x.mock])).toEqual([
+      ["s1", careers, "official", false], // the search's link, without tracking, not the model's
+      ["s2", forum, "anecdotal", false],
+      ["s3", "https://www.youtube.com/watch?v=1", "unknown", false], // not the employer's own site
     ]);
     expect(s.research.claims.map((c: { id: string }) => c.id)).toEqual(["c1"]); // the claim citing an invented source is gone
     expect(JSON.parse(fetch.mock.calls[0][1].body).tools).toEqual([{ type: "web_search" }]);
@@ -399,6 +403,18 @@ describe("live chat", () => {
     const last = s.chat.at(-1);
     expect([last.mode, last.content]).toEqual(["live", "See Step 2."]);
     expect(last.meta.references).toEqual([{ kind: "suggestion", id: state.suggestions[0].id }]);
+  });
+
+  it("answers requests to act itself, without asking the model", async () => {
+    const { id } = await analysedApp();
+    process.env.CHAT_PROVIDER = "openai";
+    process.env.OPENAI_API_KEY = "sk-test";
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const s = (await call(chat.POST, "POST", "/x", { message: "Accept all suggestions for me", stage: 2 }, { id })).data.state;
+    expect(fetch).not.toHaveBeenCalled();
+    expect(s.chat.at(-1).content).toMatch(/^I can't change your application/);
+    expect(s.suggestions.every((x: { status: string }) => x.status === "pending")).toBe(true);
   });
 
   it("fails clearly without an API key", async () => {

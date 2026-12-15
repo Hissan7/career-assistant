@@ -61,7 +61,7 @@ export function ApplicationList({ initial }: { initial: Item[] }) {
                     {a.role || "Untitled role"} — {a.company || "company not set"}
                   </Link>
                   <p className="text-xs text-slate-500">
-                    Step {a.currentStage} of 5 · last updated {new Date(a.updatedAt).toLocaleString("en-GB")}
+                    Step {a.currentStage} of 5 · last updated {new Date(a.updatedAt).toLocaleString("en-GB", { timeZone: "Europe/London" })}
                   </p>
                 </div>
                 {a.isSample && <Badge tone="violet">Sample data</Badge>}

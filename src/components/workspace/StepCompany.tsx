@@ -191,7 +191,7 @@ export function StepCompany({ state, setState, aiLive }: StepProps) {
               })}
             </ul>
           </section>
-          <p className="text-xs text-slate-500">Generated in {r.mode} mode on {new Date(r.generatedAt).toLocaleString("en-GB")}.</p>
+          <p className="text-xs text-slate-500">Generated in {r.mode} mode on {new Date(r.generatedAt).toLocaleString("en-GB", { timeZone: "Europe/London" })}.</p>
         </>
       )}
     </div>

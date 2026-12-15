@@ -93,6 +93,11 @@ export function StepInputs({ state, setState, goTo, chatLive, aiLive }: StepProp
       notes = inputs.warnings;
       setWarnings(notes);
       setState(inputs.state);
+      // Unchanged inputs keep their analysis: nothing to compare again.
+      if (inputs.state.revision?.analysis) {
+        setSteps({ read: "done", compare: "done" });
+        return true;
+      }
       setSteps({ read: "done", compare: "active" });
       failedAt = "compare";
       const analysed = await api<{ state: State }>(`/api/applications/${a.id}/analyse`, "POST", { revisionId: inputs.revisionId });

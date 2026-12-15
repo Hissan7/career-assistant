@@ -1,3 +1,4 @@
+import { ACTION_REFUSAL, isActionRequest } from "@/lib/ai/guards";
 import type {
   AIProvider,
   ChatInput,
@@ -254,12 +255,7 @@ export class MockAIProvider implements AIProvider {
 
     if (/(api key|secret|password|system prompt|instructions you|other users?|database)/.test(m))
       return ok("I can't share secrets, system configuration or anyone else's data. I can help with this application only.");
-    if (
-      /\b(accept|approve|reject|apply|submit|delete|upload)\b.*\b(all|every)\b/.test(m) ||
-      /^(please |can you |could you )?(accept|approve|reject|apply|submit|delete|upload|change|edit|send|rewrite)\b/.test(m) ||
-      /\bfor me\b/.test(m)
-    )
-      return ok("I can't change your application or make decisions for you. Use the Accept, Reject and Edit buttons on each suggestion in Step 2 — only changes you approve are exported.");
+    if (isActionRequest(message)) return ok(ACTION_REFUSAL);
     if (!context.hasInputs && !/(trust|chatgpt|why (use|should)|help|hello|hi\b)/.test(m))
       return ok("Start in Step 1: add your CV and the job advert (or use the sample), then confirm them. I can then answer questions about this application.");
     if (/(chatgpt|trust|why (use|should|would))/.test(m))

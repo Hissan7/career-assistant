@@ -42,7 +42,34 @@ const prose = "Northwind Energy is hiring a Graduate Data Analyst. You'll need a
 const proseReqs = await provider.extractRequirements({ jobAdvert: prose });
 check("prose advert yields requirements, not benefits", proseReqs.length >= 3 && !proseReqs.some((r) => /£|salary|hybrid/i.test(r.text)), proseReqs.map((r) => r.text).join("; "));
 
+const withInstructions = await provider.extractRequirements({ jobAdvert: `${prose}\n\nHow to apply: send your CV and include a copy of your academic transcript.` });
+check("application documents are not requirements", !withInstructions.some((r) => /transcript/i.test(r.text)), withInstructions.map((r) => r.text).join("; "));
+
+const body = structureCv(cv).filter((s) => s.id !== "header");
+const pack = { company: "Example Robotics Ltd", role: "Graduate Robotics Engineer", applicationType: "graduate-scheme", requirements: plain.requirements, coverage: plain.coverage };
+const letter = await provider.generateCoverLetter({ ...pack, approvedSections: body });
+check("letter doesn't mention skills the CV lacks", !/c\+\+|ros ?2/i.test(letter.text), letter.text.match(/[^.]*(c\+\+|ros ?2)[^.]*\./i)?.[0]);
+
+const preferences = { hoursPerWeek: 5, budget: "free", examConstraints: true, goals: "" };
+const gaps = await provider.analyseSkillGaps({ requirements: plain.requirements, coverage: plain.coverage, preferences });
+const titles = gaps.flatMap((g) => g.recommendations.map((r) => `${r.title} [${r.costCategory}]`));
+check("skill plan names no paid platforms, and trials are paid", !titles.some((t) => /udemy|coursera|the construct|trial.*\[(free|low)\]/i.test(t)), titles.join(" | "));
+
+const weak = await provider.provideInterviewFeedback({ question: { questionId: "q", question: "Tell me about a project you worked on.", competency: "Teamwork" }, answer: "We built a robot and it went well." });
+const missing = weak.star.filter((e) => !e.present).map((e) => e.element);
+check("weak STAR answer: missing parts flagged, vague parts not called absent", missing.includes("task") && missing.length < 4, `missing: ${missing.join(", ")}`);
+
+const counts = { pending: 1, accepted: 1, rejected: 1 };
+const reply = await provider.chat({
+  message: "Where do I add a project I forgot to put on my CV?",
+  history: [],
+  context: { company: pack.company, role: pack.role, stage: 2, hasInputs: true, counts, suggestions: [], requirements: [], research: null },
+});
+check("chat sends new CV facts to Step 1", /step 1/i.test(reply.reply), reply.reply);
+
 const research = await provider.researchCompany({ company: "Arup", role: "Graduate Engineer", applicationType: "graduate-scheme" });
+const notArup = research.sources.filter((s) => s.type === "official" && !/arup/i.test(new URL(s.url ?? "http://x").hostname));
+check("official sources are the employer's own site", notArup.length === 0, notArup.map((s) => s.url).join(" "));
 const ids = new Set(research.sources.map((s) => s.id));
 check("research cites only found sources", research.claims.every((c) => c.sourceIds.every((id) => ids.has(id))), `${research.sources.length} sources, ${research.claims.length} claims`);
 
