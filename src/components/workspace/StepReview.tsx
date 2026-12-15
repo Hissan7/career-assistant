@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, HelpCircle, Pencil, RotateCcw, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { track } from "@/components/track";
 import { Alert, api, Badge, Button, Card, inputCls, useAction } from "@/components/ui";
 import { COVERAGE_LABEL, IMPORTANCE_LABEL, type State, type StepProps } from "@/components/workspace/types";
@@ -166,6 +166,7 @@ function SuggestionCard({
   requirements: Map<string, NonNullable<State["revision"]>["requirements"][number]>;
 }) {
   const [why, setWhy] = useState(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(s.editedDraft ?? s.approvedText ?? s.suggestedText);
   const { pending, error, run } = useAction();
@@ -186,6 +187,10 @@ function SuggestionCard({
         ...res.state,
         suggestions: res.state.suggestions.map((x) => (x.id === s.id ? x : (prev.suggestions.find((p) => p.id === x.id) ?? x))),
       }));
+      // The clicked button may now be disabled, which drops keyboard focus to the top of the page; keep it on this card.
+      requestAnimationFrame(() => {
+        if (!document.activeElement || document.activeElement === document.body) headingRef.current?.focus();
+      });
       return true;
     });
 
@@ -193,7 +198,7 @@ function SuggestionCard({
   return (
     <Card as="article" aria-labelledby={`sugg-${s.id}`} className={s.status === "accepted" ? "border-emerald-300" : s.status === "rejected" ? "border-red-200" : ""}>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <h3 id={`sugg-${s.id}`} className="font-semibold text-slate-900">
+        <h3 id={`sugg-${s.id}`} ref={headingRef} tabIndex={-1} className="font-semibold text-slate-900">
           Suggestion {index}
           {section && <span className="font-normal text-slate-600"> · {section}</span>}
         </h3>

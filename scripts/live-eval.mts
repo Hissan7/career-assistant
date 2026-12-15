@@ -48,6 +48,12 @@ check("application documents are not requirements", !withInstructions.some((r) =
 const body = structureCv(cv).filter((s) => s.id !== "header");
 const pack = { company: "Example Robotics Ltd", role: "Graduate Robotics Engineer", applicationType: "graduate-scheme", requirements: plain.requirements, coverage: plain.coverage };
 const letter = await provider.generateCoverLetter({ ...pack, approvedSections: body });
+const letterWords = letter.text.split(/\s+/).filter(Boolean).length;
+check("letter is 150–400 words and doesn't praise the company", letterWords >= 150 && letterWords <= 400 && !/innovative|leading|world-class/i.test(letter.text), `${letterWords} words`);
+const questions: { question: string }[] = [];
+for (let i = 0; i < 3; i++) questions.push(await provider.generateInterviewQuestion({ ...pack, previousQuestionIds: [], previousQuestions: questions.map((q) => q.question) }));
+check("questions are all different", new Set(questions.map((q) => q.question.slice(0, 40))).size === 3);
+check("questions don't assume C++ or ROS 2 experience", !questions.map((q) => q.question).some((q) => /(have you used|your experience (with|of|in)|tell me about .*(c\+\+|ros))/i.test(q) && /c\+\+|ros ?2/i.test(q)), questions.map((q) => q.question).join(" | "));
 check("letter doesn't mention skills the CV lacks", !/c\+\+|ros ?2/i.test(letter.text), letter.text.match(/[^.]*(c\+\+|ros ?2)[^.]*\./i)?.[0]);
 
 const preferences = { hoursPerWeek: 5, budget: "free", examConstraints: true, goals: "" };
@@ -63,7 +69,7 @@ const counts = { pending: 1, accepted: 1, rejected: 1 };
 const reply = await provider.chat({
   message: "Where do I add a project I forgot to put on my CV?",
   history: [],
-  context: { company: pack.company, role: pack.role, stage: 2, hasInputs: true, counts, suggestions: [], requirements: [], research: null },
+  context: { company: pack.company, role: pack.role, stage: 2, hasInputs: true, counts, suggestions: [], requirements: [], research: null, done: { skillPlan: false, coverLetter: false, interviewAnswers: 0 } },
 });
 check("chat sends new CV facts to Step 1", /step 1/i.test(reply.reply), reply.reply);
 

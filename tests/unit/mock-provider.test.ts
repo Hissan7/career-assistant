@@ -129,7 +129,7 @@ describe("MockAIProvider.chat", () => {
     counts: { pending: 2, accepted: 1, rejected: 0 },
     suggestions: [{ id: "s1", reason: "Clearer verb.", requirementIds: ["python"], status: "pending" }],
     requirements: [{ id: "cpp", text: "Experience with C++", importance: "required", keywords: ["cpp"], status: "not_evidenced" }],
-    research: null,
+    research: null, done: { skillPlan: false, coverLetter: false, interviewAnswers: 0 },
   };
   const ask = async (message: string) => chatReplySchema.parse(await provider.chat({ message, history: [], context }));
 

@@ -105,14 +105,15 @@ export interface RevisionAnalysis {
 /** Everything the five-stage workspace needs, scoped to the user. */
 export async function getWorkspaceState(userId: string, applicationId: string) {
   const app = await getOwned(userId, applicationId);
-  const revision = app.currentRevisionId
-    ? await prisma.inputRevision.findUnique({
-        where: { id: app.currentRevisionId },
-        include: { suggestions: { orderBy: { generatedAt: "asc" } }, skillAnalysis: true, pack: true },
-      })
-    : null;
-  const research = await prisma.companyResearch.findUnique({ where: { applicationId } });
-  const [chat, interviews] = await Promise.all([
+  // Independent reads run together: each one is a round trip to the database.
+  const [revision, research, chat, interviews] = await Promise.all([
+    app.currentRevisionId
+      ? prisma.inputRevision.findUnique({
+          where: { id: app.currentRevisionId },
+          include: { suggestions: { orderBy: { generatedAt: "asc" } }, skillAnalysis: true, pack: true },
+        })
+      : null,
+    prisma.companyResearch.findUnique({ where: { applicationId } }),
     prisma.chatMessage.findMany({ where: { applicationId }, orderBy: { createdAt: "desc" }, take: 100 }).then((m) => m.reverse()),
     prisma.interviewAttempt.findMany({ where: { applicationId }, orderBy: { createdAt: "desc" }, take: 10 }),
   ]);

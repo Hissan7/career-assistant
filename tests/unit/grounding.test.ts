@@ -37,7 +37,14 @@ describe("newFactCheck", () => {
   });
 
   it("marks unfamiliar wording as uncertain rather than verified", () => {
-    expect(newFactCheck("Developed an innovative group project using Python", cv).verdict).toBe("uncertain");
+    expect(newFactCheck("Developed a memorable group project using Python", cv).verdict).toBe("uncertain");
+  });
+
+  it("treats new claims of skill level as unsupported, but allows acronyms of CV words", () => {
+    expect(newFactCheck("Proficient in Python", cv).reason).toMatch(/proficient/i);
+    expect(newFactCheck("Worked in a multidisciplinary team", cv).verdict).toBe("unsupported");
+    expect(newFactCheck("Studied AI", "Studied Artificial Intelligence").verdict).not.toBe("unsupported");
+    expect(newFactCheck("Used AWS", "Used Python").reason).toBe("Adds details not found in the CV: AWS.");
   });
 });
 

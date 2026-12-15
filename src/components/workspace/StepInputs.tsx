@@ -265,7 +265,8 @@ export function StepInputs({ state, setState, goTo, chatLive, aiLive }: StepProp
         </div>
         {steps.read !== "idle" && (
           <ol aria-live="polite" aria-label="Analysis progress" className="space-y-1.5 text-sm">
-            {PIPELINE.map((p) => {
+            {/* Unchanged inputs aren't compared again, so that line isn't shown. */}
+            {PIPELINE.filter((p) => p.key === "read" || willAnalyse).map((p) => {
               const s = steps[p.key];
               return (
                 <li key={p.key} className="flex items-center gap-2">

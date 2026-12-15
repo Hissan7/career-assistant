@@ -30,7 +30,8 @@ export function buildChecklist(input: {
     },
   ];
   if (input.insights) {
-    for (const stage of input.insights.stages)
+    // The offer and onboarding come after applying, so there is nothing to prepare for them here.
+    for (const stage of input.insights.stages.filter((s) => !/\b(offer|onboard)/i.test(s.name)))
       items.push({ id: `stage-${stage.id}`, text: `Prepare for: ${stage.name}${input.insights.isGeneric ? " (generic stage; actual process unknown)" : ""}`, source: "stage" });
   } else {
     items.push({ id: "stages-unknown", text: "Hiring stages unknown — view Step 3 or the employer's official careers page", source: "stage" });

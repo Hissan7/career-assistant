@@ -20,14 +20,15 @@ export async function confirmInputs(userId: string, applicationId: string, input
   const cvText = input.cvText.trim();
   const jobAdvert = input.jobAdvert.trim();
   if (!input.details.company || !input.details.role) throw new ApiError(400, "invalid_input", "Enter the company and role.");
+  // The job details are saved even if the CV or advert needs fixing, so "your text has been kept" holds for them too.
+  const { deadline, ...details } = input.details;
+  await prisma.application.update({ where: { id: app.id }, data: { ...details, deadline: deadline ? new Date(deadline) : null } });
   if (cvText.length < 30) throw new ApiError(400, "invalid_input", "Add your CV text (at least a few lines).");
   if (jobAdvert.length < 30) throw new ApiError(400, "invalid_input", "Paste the job advert.");
   // Never truncate silently: ask for shorter input instead.
   if (cvText.length > LIMITS.cvChars) throw new ApiError(413, "text_too_long", `CV text is over ${LIMITS.cvChars.toLocaleString("en-GB")} characters. Please shorten it.`);
   if (jobAdvert.length > LIMITS.advertChars) throw new ApiError(413, "text_too_long", `The job advert is over ${LIMITS.advertChars.toLocaleString("en-GB")} characters. Please shorten it.`);
 
-  const { deadline, ...details } = input.details;
-  await prisma.application.update({ where: { id: app.id }, data: { ...details, deadline: deadline ? new Date(deadline) : null } });
 
   const current = app.currentRevisionId ? await prisma.inputRevision.findUnique({ where: { id: app.currentRevisionId } }) : null;
   const unchanged = current && current.cvText === cvText && current.jobAdvert === jobAdvert;

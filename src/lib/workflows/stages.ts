@@ -96,6 +96,11 @@ export async function generateCoverLetter(userId: string, applicationId: string)
     const letter = coverLetterSchema.parse(
       await provider.generateCoverLetter({ company: app.company, role: app.role, applicationType: app.applicationType, requirements, coverage: analysis.coverage, approvedSections: body }),
     );
+    // Warnings name requirements by their text, never by the app's internal ids ("r5").
+    const reqText = new Map(requirements.map((r) => [r.id, r.text]));
+    letter.warnings = letter.warnings.map((w) =>
+      w.replace(/\s*\(?(?:requirement\s+)?(?:id\s+)?\b(r\d+)\b\)?/gi, (m, id: string) => (reqText.has(id) ? ` "${reqText.get(id)}"` : m)).trim(),
+    );
     const lineIds = new Set(allBlocks(body).map((b) => b.id));
     letter.evidenceNotes = letter.evidenceNotes.filter((n) => lineIds.has(n.blockId) && requirements.some((r) => r.id === n.requirementId));
     // The letter is a draft the user edits, so new details become a warning rather than blocking it.
@@ -173,9 +178,12 @@ export const chatSchema = z.object({
 export async function chat(userId: string, applicationId: string, input: z.infer<typeof chatSchema>) {
   const app = await getOwned(userId, applicationId);
   const revision = app.currentRevisionId
-    ? await prisma.inputRevision.findUnique({ where: { id: app.currentRevisionId }, include: { suggestions: true } })
+    ? await prisma.inputRevision.findUnique({ where: { id: app.currentRevisionId }, include: { suggestions: true, skillAnalysis: { select: { id: true } }, pack: { select: { coverLetter: true } } } })
     : null;
-  const research = await prisma.companyResearch.findUnique({ where: { applicationId } });
+  const [research, practised] = await Promise.all([
+    prisma.companyResearch.findUnique({ where: { applicationId } }),
+    prisma.interviewAttempt.count({ where: { applicationId, answer: { not: null } } }),
+  ]);
   const analysis = revision?.analysis as RevisionAnalysis | null | undefined;
   const suggestions = revision?.suggestions ?? [];
   const insights = research ? companyInsightsSchema.parse(research.data) : null;
@@ -195,6 +203,7 @@ export async function chat(userId: string, applicationId: string, input: z.infer
       status: analysis?.coverage.find((c) => c.requirementId === r.id)?.status ?? "unknown",
     })),
     research: insights && { stages: insights.stages.map((s) => s.name), sourceTypes: insights.sources.map((s) => s.type), isGeneric: insights.isGeneric },
+    done: { skillPlan: Boolean(revision?.skillAnalysis), coverLetter: Boolean(revision?.pack?.coverLetter), interviewAnswers: practised },
   };
   const provider = getChatProvider();
   // Each live message costs money: cap it per user (shortcut: per-process limit, as for logins).

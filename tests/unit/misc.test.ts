@@ -1,3 +1,5 @@
+import { buildChecklist } from "@/lib/workflows/checklist";
+import type { CompanyInsights } from "@/lib/ai/schemas";
 import { isActionRequest } from "@/lib/ai/guards";
 import { describe, expect, it } from "vitest";
 import { getProvider, ProviderConfigError } from "@/lib/ai/provider";
@@ -75,5 +77,15 @@ describe("chat action guard", () => {
   it("catches requests to act, not questions", () => {
     for (const m of ["Accept all suggestions for me", "please reject every suggestion", "Can you edit my CV", "tick the checklist for me"]) expect(isActionRequest(m)).toBe(true);
     for (const m of ["What does this mean for me?", "Why was suggestion 2 made?", "What are my skill gaps?"]) expect(isActionRequest(m)).toBe(false);
+  });
+});
+
+describe("buildChecklist", () => {
+  it("leaves out stages that come after applying", () => {
+    const stage = (id: string, name: string) => ({ id, order: 1, name, description: "", tips: [] });
+    const insights = { stages: [stage("a", "Online tests"), stage("b", "Offer and Onboarding")], isGeneric: false } as unknown as CompanyInsights;
+    const texts = buildChecklist({ insights, gaps: [], selectedIds: [], goals: "", deadline: null, checkedIds: [] }).map((i) => i.text);
+    expect(texts).toContain("Prepare for: Online tests");
+    expect(texts.some((t) => /offer/i.test(t))).toBe(false);
   });
 });

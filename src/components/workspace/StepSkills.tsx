@@ -158,6 +158,11 @@ export function StepSkills({ state, setState, goTo }: StepProps) {
           illustrative estimates — check real providers for cost, dates and availability.
         </Alert>
       )}
+      {state.skills && (
+        <p className="text-xs text-slate-500">
+          Generated in {state.skills.mode} mode on {new Date(state.skills.generatedAt).toLocaleString("en-GB", { timeZone: "Europe/London" })}.
+        </p>
+      )}
     </div>
   );
 }

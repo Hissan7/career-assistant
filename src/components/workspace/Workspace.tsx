@@ -68,9 +68,8 @@ export function Workspace({ initial, mock, chatLive }: { initial: State; mock: b
       {!mock && (
         <div className="mb-4">
           <Alert tone="warning" title="Live AI">
-            Suggestions, company information, skill plans, the cover letter and interview feedback on this page are written by OpenAI&apos;s model. AI can be wrong or
-            invent details. The app checks suggestions against your CV and only keeps company sources the web search actually found, but please check everything before
-            you use it.
+            The content on this page is written by OpenAI&apos;s model and can be wrong. The app checks it against your CV and the web sources it found, but check
+            everything before you use it.
           </Alert>
         </div>
       )}

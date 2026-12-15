@@ -187,6 +187,10 @@ describe("review workflow", () => {
     expect(big.status).toBe(413);
     expect((await call(inputs.POST, "POST", "/x", "{not json", { id })).status).toBe(400);
     expect((await call(inputs.POST, "POST", "/x", { cvText: "short" }, { id })).status).toBe(400);
+    // A CV that is too short is refused, but the job details are still saved.
+    const short = await call(inputs.POST, "POST", "/x", { cvText: "hi", jobAdvert: "hi", details: { ...details, company: "Kept Ltd" } }, { id });
+    expect(short.status).toBe(400);
+    expect((await call(app.GET, "GET", "/x", undefined, { id })).data.state.application.company).toBe("Kept Ltd");
   });
 
   it("fails explicitly when a live provider is selected but unavailable", async () => {
@@ -275,7 +279,7 @@ describe("live Step 5", () => {
       return reply({
         text: "Dear Hiring Team at Example Robotics Ltd,\n\nI built a robot with Kubernetes. I have yet to gain experience with C++.\n\n[Why you want to join, in your own words]\n\nYours sincerely,\n[Your name]",
         evidenceNotes: [{ requirementId: data.requirements[0].id, blockId: line.id }, { requirementId: data.requirements[0].id, blockId: "invented-line" }],
-        warnings: ["Rewrite it in your own voice."],
+        warnings: ["Rewrite it in your own voice.", `It doesn't claim requirement ${data.requirements[0].id}.`],
       });
     });
     vi.stubGlobal("fetch", fetch);
@@ -284,6 +288,7 @@ describe("live Step 5", () => {
     expect(s.pack.meta.warnings.join(" ")).toMatch(/Check before sending.*Kubernetes/);
     expect(s.pack.meta.warnings.join(" ")).toMatch(/mentions C\+\+, which your CV doesn't show/); // an advert skill the CV lacks
     expect(s.pack.meta.evidenceNotes).toHaveLength(1);
+    expect(s.pack.meta.warnings.join(" ")).not.toMatch(/\br\d+\b/); // requirements are named, not shown by id
     expect(fetch.mock.calls[0][1].body).not.toContain("jane.doe@example.com");
   });
 
@@ -325,7 +330,8 @@ describe("live Step 5", () => {
       { type: "url_citation", url: `${careers}?utm_source=openai`, title: "Careers" },
       { type: "url_citation", url: careers, title: "Careers again" },
       { type: "url_citation", url: forum, title: "Forum" },
-      { type: "url_citation", url: "https://www.youtube.com/watch?v=1", title: "Video" },
+      { type: "url_citation", url: "https://www.youtube.com/watch?v=1", title: "Meet Example Robotics graduates" },
+      { type: "url_citation", url: "https://jobs.other-firm.test/graduate", title: "Another firm's graduate scheme" },
     ];
     const search = () =>
       new Response(JSON.stringify({ status: "completed", output: [{ type: "web_search_call" }, { type: "message", content: [{ type: "output_text", text: "An online form, then an assessment centre.", annotations }] }] }), { status: 200 });
@@ -339,7 +345,7 @@ describe("live Step 5", () => {
         { id: "c1", stageId: "st1", text: "There is an online form.", sourceIds: ["s1"], conflictsWith: [] },
         { id: "c2", stageId: "st1", text: "Everyone gets an offer.", sourceIds: ["s9"], conflictsWith: [] },
       ],
-      sources: [src("s1", "https://evil.example/phish", "official"), src("s2", forum, "anecdotal"), src("s3", "https://www.youtube.com/watch?v=1", "official"), src("s9", "https://made-up.example", "official")],
+      sources: [src("s1", "https://evil.example/phish", "official"), src("s2", forum, "anecdotal"), src("s3", "https://www.youtube.com/watch?v=1", "official"), src("s4", "https://jobs.other-firm.test/graduate", "official"), src("s9", "https://made-up.example", "official")],
     };
     const fetch = vi.fn().mockResolvedValueOnce(search()).mockResolvedValueOnce(reply(insights));
     vi.stubGlobal("fetch", fetch);
@@ -350,7 +356,7 @@ describe("live Step 5", () => {
       ["s1", careers, "official", false], // the search's link, without tracking, not the model's
       ["s2", forum, "anecdotal", false],
       ["s3", "https://www.youtube.com/watch?v=1", "unknown", false], // not the employer's own site
-    ]);
+    ]); // s4 is about another company, so it's dropped
     expect(s.research.claims.map((c: { id: string }) => c.id)).toEqual(["c1"]); // the claim citing an invented source is gone
     expect(JSON.parse(fetch.mock.calls[0][1].body).tools).toEqual([{ type: "web_search" }]);
     for (const [, init] of fetch.mock.calls) expect(init.body).not.toContain("line-following");

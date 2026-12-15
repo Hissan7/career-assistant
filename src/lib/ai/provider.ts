@@ -74,6 +74,8 @@ export interface ChatContext {
   suggestions: { id: string; reason: string; requirementIds: string[]; status: string }[];
   requirements: (Requirement & { status: string })[];
   research: { stages: string[]; sourceTypes: string[]; isGeneric: boolean } | null;
+  /** What the user has already done in Steps 4 and 5. */
+  done: { skillPlan: boolean; coverLetter: boolean; interviewAnswers: number };
 }
 export interface ChatInput {
   message: string;
