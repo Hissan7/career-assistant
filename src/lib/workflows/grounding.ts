@@ -15,7 +15,15 @@ const ALLOWED_NEW_WORDS = new Set(
 const QUALIFICATION = /\b(phd|doctorate|dphil|msc|mba|ma|meng|beng|bsc|certified|certificate|certification|award(ed)?|first[- ]class|distinction|honours|chartered|professor|lecturer)\b/i;
 
 /** Words that claim a level of skill or praise. New ones are claims, not rewording. */
-const CLAIM_WORDS = /^(proficient|proficiency|expert|expertise|extensive|extensively|advanced|strong|excellent|exceptional|outstanding|skilled|highly|fluent|senior|multidisciplinary|demonstrated|innovative|leading|world-class|renowned|cutting-edge|prestigious)$/i;
+const CLAIM_WORDS =
+  /^(proficient|proficiency|expert|expertise|extensive|extensively|advanced|strong|excellent|exceptional|outstanding|skilled|highly|fluent|senior|multidisciplinary|demonstrated|innovative|leading|world-class|renowned|cutting-edge|prestigious|national|nationally|international|internationally|global|regional|award-winning|prize-winning|winning|won|champion|champions|top|best|record|record-breaking|major|significant|successful|successfully|large-scale|pioneering)$/i;
+
+/** Number words, compared by value so "four" and "4" are the same fact. */
+const NUMBER_WORDS = new Map(
+  "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(" ").map((w, i) => [w, String(i)] as const),
+);
+for (const [w, n] of [["thirty", 30], ["forty", 40], ["fifty", 50], ["hundred", 100], ["thousand", 1000], ["dozen", 12]] as const) NUMBER_WORDS.set(w, String(n));
+const norm = (w: string) => NUMBER_WORDS.get(w.toLowerCase()) ?? w.toLowerCase();
 
 /** Initials of runs of capitalised words, so "Artificial Intelligence" in the CV allows "AI". */
 function acronyms(text: string): string[] {
@@ -36,19 +44,24 @@ function words(text: string): string[] {
 /** Sentence-initial capitals are not treated as names ("Finished a course…"). */
 const lowerSentenceStarts = (text: string) => text.replace(/(^|[.!?;:]\s+|\n)([A-Z])(?=[a-z])/g, (_m, p: string, c: string) => p + c.toLowerCase());
 
-export function newFactCheck(proposed: string, sourceCv: string): GroundingResult {
-  const vocab = new Set([...words(sourceCv), ...acronyms(sourceCv)].map((w) => w.toLowerCase()));
-  const body = lowerSentenceStarts(proposed);
-  const fresh = [...new Set(words(body).filter((w) => !vocab.has(w.toLowerCase())))];
+/** Facts in the proposed text that the source doesn't state: numbers, qualifications, claim words, names and skills. */
+function newFacts(proposed: string, sourceCv: string): string[] {
+  const vocab = new Set([...words(sourceCv), ...acronyms(sourceCv)].map(norm));
+  const fresh = [...new Set(words(lowerSentenceStarts(proposed)).filter((w) => !vocab.has(norm(w))))];
   const sourceSkills = new Set(skillsIn(sourceCv).map((s) => s.key));
   const facts = fresh.filter(
-    (w) => /[\d£$€%]/.test(w) || QUALIFICATION.test(w) || CLAIM_WORDS.test(w) || (/^[A-Z]/.test(w) && !ALLOWED_NEW_WORDS.has(w.toLowerCase())),
+    (w) =>
+      /[\d£$€%]/.test(w) || NUMBER_WORDS.has(w.toLowerCase()) || QUALIFICATION.test(w) || CLAIM_WORDS.test(w) || (/^[A-Z]/.test(w) && !ALLOWED_NEW_WORDS.has(w.toLowerCase())),
   );
   // A skill's label only when none of its words is already listed ("AWS", not "AWS, cloud platforms").
   const newSkills = skillsIn(proposed)
     .filter((s) => !sourceSkills.has(s.key) && !facts.some((w) => s.patterns.some((p) => p.test(w))))
     .map((s) => s.label);
-  const unsupported = [...new Set([...facts, ...newSkills])];
+  return [...new Set([...facts, ...newSkills])];
+}
+
+export function newFactCheck(proposed: string, sourceCv: string): GroundingResult {
+  const unsupported = newFacts(proposed, sourceCv);
   if (unsupported.length) {
     return {
       verdict: "unsupported",
@@ -56,6 +69,8 @@ export function newFactCheck(proposed: string, sourceCv: string): GroundingResul
       verifiedEvidence: [],
     };
   }
+  const vocab = new Set([...words(sourceCv), ...acronyms(sourceCv)].map(norm));
+  const fresh = [...new Set(words(lowerSentenceStarts(proposed)).filter((w) => !vocab.has(norm(w))))];
   const unknownWording = fresh.filter((w) => !ALLOWED_NEW_WORDS.has(w.toLowerCase()));
   if (unknownWording.length) {
     return {
@@ -68,20 +83,58 @@ export function newFactCheck(proposed: string, sourceCv: string): GroundingResul
 }
 
 const GRADE = /\b\d:\d\b|\bfirst[- ]class\b|\b(?:distinction|merit|honours|gpa)\b/gi;
+const INSTITUTION = /^(university|college|school|academy|institute|polytechnic)$/i;
 
-/** Facts a rewrite of one CV line must keep: grades (2:1, GPA), numbers and dates, and names (capitalised words mid-sentence: degrees, employers, months, First). */
+/** Facts a rewrite of one CV line must keep: grades (2:1, GPA), numbers (digits or words) and dates, institutions,
+ * and names (capitalised words mid-sentence: degrees, employers, months, First). */
 function keyFacts(text: string): string[] {
   const rest = text.replace(/\b\d:\d\b/g, " "); // "2:1" is one fact, not the numbers 2 and 1
-  const names = words(lowerSentenceStarts(rest)).filter((w) => /^[A-Z]/.test(w) && w !== "I" && !ALLOWED_NEW_WORDS.has(w.toLowerCase()));
-  return [...new Set([...(text.match(GRADE) ?? []), ...words(rest).filter((w) => /\d/.test(w)), ...names])];
+  const lowered = words(lowerSentenceStarts(rest)); // the same words, with sentence-initial capitals lowered
+  const facts = words(rest).filter(
+    (w, i) => /\d/.test(w) || NUMBER_WORDS.has(w.toLowerCase()) || INSTITUTION.test(w) || (/^[A-Z]/.test(lowered[i]) && w !== "I" && !ALLOWED_NEW_WORDS.has(w.toLowerCase())),
+  );
+  const seen = new Set<string>();
+  return [...(text.match(GRADE) ?? []), ...facts].filter((f) => !seen.has(norm(f)) && seen.add(norm(f)));
 }
 
-/** Details of the original line (and skills it names) that the rewrite drops or changes ("2:1" → "First" drops "2:1"). Null when every one is kept. */
-export function removedFacts(original: string, proposed: string): string | null {
-  const kept = new Set([...words(proposed), ...(proposed.match(GRADE) ?? [])].map((w) => w.toLowerCase()));
+const kind = (fact: string) =>
+  /^(\d:\d|first|gpa|distinction|merit|honours)/i.test(fact) ? "grade" : /\d/.test(fact) || NUMBER_WORDS.has(fact.toLowerCase()) ? "number" : "name";
+
+/** Details of the original line that the rewrite changes ("four" → "five") or drops, including skills it names. */
+export function lineChanges(original: string, proposed: string): { changed: [string, string][]; removed: string[] } {
+  const has = (text: string) => new Set([...words(text), ...(text.match(GRADE) ?? [])].map(norm));
+  const inProposed = has(proposed);
+  const inOriginal = has(original);
+  const gained = keyFacts(proposed).filter((f) => !inOriginal.has(norm(f)));
+  const changed: [string, string][] = [];
+  const removed: string[] = [];
+  for (const f of keyFacts(original).filter((x) => !inProposed.has(norm(x)))) {
+    // A dropped detail replaced by a new one of the same kind (number, grade or name) is a change.
+    const i = gained.findIndex((g) => kind(g) === kind(f));
+    if (i >= 0) changed.push([f, gained.splice(i, 1)[0]]);
+    else removed.push(f);
+  }
   const keptSkills = new Set(skillsIn(proposed).map((k) => k.key));
-  const gone = [...keyFacts(original).filter((f) => !kept.has(f.toLowerCase())), ...skillsIn(original).filter((k) => !keptSkills.has(k.key)).map((k) => k.label)];
-  return gone.length ? `Removes details from your CV: ${gone.join(", ")}.` : null;
+  removed.push(...skillsIn(original).filter((k) => !keptSkills.has(k.key)).map((k) => k.label));
+  return { changed, removed };
+}
+
+/** The changed and dropped details as a message, or null when the rewrite keeps them all. */
+export function removedFacts(original: string, proposed: string): string | null {
+  const { changed, removed } = lineChanges(original, proposed);
+  const parts = [
+    changed.length ? `Changes details from your CV: ${changed.map(([a, b]) => `${a} → ${b}`).join(", ")}.` : "",
+    removed.length ? `Removes details from your CV: ${removed.join(", ")}.` : "",
+  ].filter(Boolean);
+  return parts.length ? parts.join(" ") : null;
+}
+
+/** Everything wrong with a user's edit of one line: details changed, dropped, or added that the CV doesn't state. Null when it's a safe rewording. */
+export function editProblems(original: string, proposed: string, sourceCv: string): string | null {
+  const replacements = new Set(lineChanges(original, proposed).changed.map(([, b]) => norm(b)));
+  const added = newFacts(proposed, sourceCv).filter((f) => !replacements.has(norm(f))); // "five" is already reported as four → five
+  const parts = [removedFacts(original, proposed), added.length ? `Adds details not found in the CV: ${added.join(", ")}.` : null].filter(Boolean);
+  return parts.length ? parts.join(" ") : null;
 }
 
 const TRIVIAL_WORDS = new Set("a an the in of and to for on at with".split(" "));

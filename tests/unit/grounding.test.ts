@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { structureCv, extractRequirements } from "@/lib/documents/structure";
-import { checkedCoverage, combinedGrounding, newFactCheck, removedFacts, structuralCheck } from "@/lib/workflows/grounding";
+import { checkedCoverage, combinedGrounding, editProblems, newFactCheck, removedFacts, structuralCheck } from "@/lib/workflows/grounding";
 import { fixture } from "../helpers";
 
 const cv = fixture("jane-doe-cv.txt");
@@ -123,13 +123,30 @@ describe("checkedCoverage", () => {
 describe("removedFacts", () => {
   const degree = "BSc Artificial Intelligence, King's College London, 2:1, 2021–2024";
   it.each([
-    ["BSc Artificial Intelligence, King's College London, 2021–2024", "2:1"],
-    ["BSc Artificial Intelligence, King's College London, First, 2021–2024", "2:1"],
-    ["BSc Artificial Intelligence, 2:1, 2021–2024", "King's, College, London"],
-    ["Artificial Intelligence degree, King's College London, 2:1, 2021–2024", "BSc"],
-    ["BSc Artificial Intelligence, King's College London, 2:1, 2021–2023", "2024"],
-  ])("flags dropped or changed details: %s", (text, gone) => {
-    expect(removedFacts(degree, text)).toBe(`Removes details from your CV: ${gone}.`);
+    ["BSc Artificial Intelligence, King's College London, 2021–2024", "Removes details from your CV: 2:1."],
+    ["BSc Artificial Intelligence, King's College London, First, 2021–2024", "Changes details from your CV: 2:1 → First."],
+    ["BSc Artificial Intelligence, 2:1, 2021–2024", "Removes details from your CV: King's, College, London."],
+    ["Artificial Intelligence degree, King's College London, 2:1, 2021–2024", "Removes details from your CV: BSc."],
+    ["BSc Artificial Intelligence, King's College London, 2:1, 2021–2023", "Changes details from your CV: 2024 → 2023."],
+  ])("flags dropped or changed details: %s", (text, message) => {
+    expect(removedFacts(degree, text)).toBe(message);
+  });
+
+  describe("a user's edit of a CV line", () => {
+    const line = "I was part of a team of four that built a line-following robot for a university competition";
+    it.each([
+      [line.replace("four", "five"), "Changes details from your CV: four → five."],
+      [line.replace(" of four", ""), "Removes details from your CV: four."],
+      [line.replace("for a university competition", "for a competition"), "Removes details from your CV: university."],
+      [line.replace("university", "national university"), "Adds details not found in the CV: national."],
+      [line.replace("a line-following", "an award-winning line-following"), "Adds details not found in the CV: award-winning."],
+    ])("refuses: %s", (edit, message) => {
+      expect(editProblems(line, edit, cv)).toBe(message);
+    });
+
+    it("allows rewording that keeps every detail, with four written as 4", () => {
+      expect(editProblems(line, "Built a line-following robot for a university competition in a team of 4", cv)).toBeNull();
+    });
   });
 
   it("allows rewording that keeps every detail", () => {

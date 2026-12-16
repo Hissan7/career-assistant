@@ -172,6 +172,26 @@ describe("review workflow", () => {
     expect([removed.status, removed.data.message]).toEqual([422, expect.stringMatching(/^Removes details from your CV: machine learning\./)]);
   });
 
+  it("refuses edits on \"Approve edited text\" that change, drop or inflate details, and leaves the card pending", async () => {
+    const { id, revisionId, state } = await analysedApp();
+    const team = state.suggestions.find((x: { originalText: string }) => x.originalText.includes("team of four"));
+    const original = team.originalText as string;
+    const approve = (text: string) => call(suggestion.PATCH, "PATCH", "/x", { revisionId, action: "approveEdit", text }, { id, sid: team.id });
+    for (const [text, message] of [
+      [original.replace("four", "five"), "Changes details from your CV: four → five."],
+      [original.replace(" of four", ""), "Removes details from your CV: four."],
+      [original.replace("for a university competition", "for a competition"), "Removes details from your CV: university."],
+      [original.replace("university", "national university"), "Adds details not found in the CV: national."],
+    ]) {
+      const r = await approve(text);
+      expect([r.status, r.data.code, r.data.message]).toEqual([422, "unsupported_edit", expect.stringContaining(message)]);
+    }
+    const after = (await call(app.GET, "GET", "/x", undefined, { id })).data;
+    const card = after.state.suggestions.find((x: { id: string }) => x.id === team.id);
+    expect(card.status).toBe("pending");
+    expect((await approve(original.replace("I was part of", "Worked in"))).status).toBe(200); // a rewording is still fine
+  });
+
   it("rejects decisions on a stale revision after inputs change", async () => {
     const { id, revisionId, state } = await analysedApp();
     const changed = await call(inputs.POST, "POST", "/x", { cvText: fixture("jane-doe-cv.txt") + "\nVolunteer tutor", jobAdvert: fixture("example-robotics-advert.txt"), details }, { id });
