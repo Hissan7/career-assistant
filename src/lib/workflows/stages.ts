@@ -8,12 +8,13 @@ import {
   interviewFeedbackSchema,
   interviewQuestionSchema,
   skillGapSchema,
+  type CvSection,
   type Requirement,
   type SkillGap,
 } from "@/lib/ai/schemas";
 import { prisma } from "@/lib/db";
 import { approvedFingerprint } from "@/lib/documents/merge";
-import { allBlocks } from "@/lib/documents/structure";
+import { allBlocks, renderCvText } from "@/lib/documents/structure";
 import { ApiError, LIMITS, notFound, rateLimit, withLock } from "@/lib/security/api";
 import { safeHttpUrl } from "@/lib/security/url";
 import { getOwned, providerFor, type RevisionAnalysis } from "@/lib/workflows/applications";
@@ -23,6 +24,22 @@ import { approvedCv, currentRevision } from "@/lib/workflows/review";
 
 // Standard letter wording, so the fact check doesn't flag it as new details.
 const LETTER_WORDS = "Dear Hiring Team I My Yours sincerely faithfully Thank you";
+
+const CHECK = "Check before sending:";
+
+/** The Step 2 claim check, run on a cover letter: details not in the approved CV, the advert or the Step 1 answers.
+ * The letter is the user's own, so problems are warnings, never a block. */
+function letterChecks(text: string, approvedText: string, jobAdvert: string, app: { company: string; role: string; goals: string; careerGapNote: string }): string[] {
+  const prose = text.replace(/\[[^\]]*\]/g, "").replace(/Hiring Team/gi, "");
+  const warnings: string[] = [];
+  const check = newFactCheck(prose, [approvedText, jobAdvert, app.company, app.role, app.goals, app.careerGapNote, LETTER_WORDS].join("\n"));
+  if (check.verdict === "unsupported") warnings.push(`${CHECK} ${check.reason.replace("found in the CV", "found in your CV, the advert or your Step 1 answers")}`);
+  // Advert skills pass the check above, so skills the CV doesn't show get their own warning.
+  const cvSkills = new Set(skillsIn(approvedText).map((k) => k.key));
+  const unshown = skillsIn(prose).filter((k) => !cvSkills.has(k.key)).map((k) => k.label);
+  if (unshown.length) warnings.unshift(`${CHECK} the letter mentions ${unshown.join(", ")}, which your CV doesn't show. Remove it, or make sure the letter doesn't claim it.`);
+  return warnings;
+}
 
 // Stages 3–5 and chat. Each generation is an explicit user action, persisted with its
 // mode, provider and timestamp. Provider output is validated before it is saved.
@@ -103,14 +120,7 @@ export async function generateCoverLetter(userId: string, applicationId: string)
     );
     const lineIds = new Set(allBlocks(body).map((b) => b.id));
     letter.evidenceNotes = letter.evidenceNotes.filter((n) => lineIds.has(n.blockId) && requirements.some((r) => r.id === n.requirementId));
-    // The letter is a draft the user edits, so new details become a warning rather than blocking it.
-    const prose = letter.text.replace(/\[[^\]]*\]/g, "").replace(/Hiring Team/gi, "");
-    const check = newFactCheck(prose, [approvedText, revision.jobAdvert, app.company, app.role, LETTER_WORDS].join("\n"));
-    if (check.verdict === "unsupported") letter.warnings.unshift(`Check before sending: ${check.reason.replace("found in the CV", "found in your CV or the advert")}`);
-    // Advert skills pass the check above, so skills the CV doesn't show get their own warning.
-    const cvSkills = new Set(skillsIn(approvedText).map((k) => k.key));
-    const unshown = skillsIn(prose).filter((k) => !cvSkills.has(k.key)).map((k) => k.label);
-    if (unshown.length) letter.warnings.unshift(`Check before sending: the letter mentions ${unshown.join(", ")}, which your CV doesn't show. Remove it, or make sure the letter doesn't claim it.`);
+    letter.warnings.unshift(...letterChecks(letter.text, approvedText, revision.jobAdvert, app));
     const meta = { warnings: letter.warnings, evidenceNotes: letter.evidenceNotes, mode: provider.mode, provider: provider.name, generatedAt: new Date().toISOString() };
     const fields = { coverLetter: letter.text, coverLetterMeta: meta, snapshotFingerprint: approvedFingerprint(withSuggestions.suggestions) };
     await prisma.applicationPack.upsert({ where: { revisionId: revision.id }, create: { revisionId: revision.id, checkedIds: [], ...fields }, update: fields });
@@ -125,11 +135,20 @@ export const packPatchSchema = z.object({
 
 export async function savePack(userId: string, applicationId: string, input: z.infer<typeof packPatchSchema>) {
   const { revisionId, ...fields } = input;
-  await currentRevision(userId, applicationId, revisionId);
+  const { app, revision } = await currentRevision(userId, applicationId, revisionId);
+  let coverLetterMeta: object | undefined;
+  if (fields.coverLetter !== undefined) {
+    // A saved letter is checked again: the draft's own notes stay, the check's warnings are replaced.
+    const { approvedText } = await approvedCv(userId, applicationId);
+    const pack = await prisma.applicationPack.findUnique({ where: { revisionId }, select: { coverLetterMeta: true } });
+    const meta = (pack?.coverLetterMeta ?? { evidenceNotes: [], mode: "user", provider: "user", generatedAt: new Date().toISOString() }) as { warnings?: string[] };
+    const notes = (meta.warnings ?? []).filter((w) => !w.startsWith(CHECK));
+    coverLetterMeta = { ...meta, warnings: [...letterChecks(fields.coverLetter, approvedText, revision.jobAdvert, app), ...notes] };
+  }
   await prisma.applicationPack.upsert({
     where: { revisionId },
-    create: { revisionId, coverLetter: fields.coverLetter ?? "", checkedIds: fields.checkedIds ?? [] },
-    update: fields,
+    create: { revisionId, coverLetter: fields.coverLetter ?? "", checkedIds: fields.checkedIds ?? [], coverLetterMeta },
+    update: { ...fields, coverLetterMeta },
   });
 }
 
@@ -174,7 +193,7 @@ export const chatSchema = z.object({
   stage: z.number().int().min(1).max(5),
 });
 
-/** Chat gets only this application's context, resolved on the server. It cannot change any state except the chat log. */
+/** Chat gets only this application's context (including the CV without its header), resolved on the server. It cannot change any state except the chat log. */
 export async function chat(userId: string, applicationId: string, input: z.infer<typeof chatSchema>) {
   const app = await getOwned(userId, applicationId);
   const revision = app.currentRevisionId
@@ -204,6 +223,9 @@ export async function chat(userId: string, applicationId: string, input: z.infer
     })),
     research: insights && { stages: insights.stages.map((s) => s.name), sourceTypes: insights.sources.map((s) => s.type), isGeneric: insights.isGeneric },
     done: { skillPlan: Boolean(revision?.skillAnalysis), coverLetter: Boolean(revision?.pack?.coverLetter), interviewAnswers: practised },
+    // The header (name and contact details) is never sent.
+    cv: revision ? renderCvText((revision.cvSections as CvSection[]).filter((s) => s.id !== "header")) : null,
+    answers: { goals: app.goals, careerGap: app.careerGapNote, hoursPerWeek: app.hoursPerWeek, budget: app.budget, examConstraints: app.examConstraints },
   };
   const provider = getChatProvider();
   // Each live message costs money: cap it per user (shortcut: per-process limit, as for logins).

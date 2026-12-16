@@ -69,7 +69,7 @@ const counts = { pending: 1, accepted: 1, rejected: 1 };
 const reply = await provider.chat({
   message: "Where do I add a project I forgot to put on my CV?",
   history: [],
-  context: { company: pack.company, role: pack.role, stage: 2, hasInputs: true, counts, suggestions: [], requirements: [], research: null, done: { skillPlan: false, coverLetter: false, interviewAnswers: 0 } },
+  context: { company: pack.company, role: pack.role, stage: 2, hasInputs: true, counts, suggestions: [], requirements: [], research: null, done: { skillPlan: false, coverLetter: false, interviewAnswers: 0 }, cv: null, answers: { goals: "", careerGap: "", hoursPerWeek: 5, budget: "free", examConstraints: false } },
 });
 check("chat sends new CV facts to Step 1", /step 1/i.test(reply.reply), reply.reply);
 

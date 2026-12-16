@@ -1,3 +1,4 @@
+import { noSourcesInsights } from "@/lib/ai/sources";
 import type { CompanyInsights } from "@/lib/ai/schemas";
 
 // Synthetic hiring information for the fictional "Example Robotics Ltd" sample.
@@ -34,17 +35,9 @@ export function exampleRoboticsInsights(): CompanyInsights {
 }
 
 export function genericInsights(company: string, role: string): CompanyInsights {
+  // Mock mode doesn't search, so the overview says nothing was retrieved rather than that nothing was found.
   return {
-    isGeneric: true,
+    ...noSourcesInsights(company, role),
     uncertainty: `No information was retrieved about ${company}. Its actual hiring stages for the ${role} role are unknown. The steps below are a generic example of a typical process, not claims about ${company}.`,
-    deadline: null,
-    sources: [],
-    claims: [],
-    stages: [
-      { id: "apply", order: 1, name: "Application", description: "Typically a CV, and sometimes a cover letter or form.", tips: ["Check the advert for what to submit and any closing date."] },
-      { id: "screening", order: 2, name: "Screening or assessment (varies)", description: "Some employers use tests or a phone call; others do not.", tips: ["Look on the employer's own careers page for details."] },
-      { id: "interview", order: 3, name: "Interview(s)", description: "One or more interviews; format varies.", tips: ["Prepare STAR examples from your CV."] },
-      { id: "decision", order: 4, name: "Decision", description: "Outcome communicated; timing unknown.", tips: ["It is reasonable to ask about timelines at interview."] },
-    ],
   };
 }

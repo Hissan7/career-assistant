@@ -167,6 +167,9 @@ describe("review workflow", () => {
     const r = await call(suggestion.PATCH, "PATCH", "/x", { revisionId, action: "approveEdit", text: "Developed a group project that won a national award" }, { id, sid: state.suggestions[0].id });
     expect(r.status).toBe(422);
     expect(r.data.code).toBe("unsupported_edit");
+    // Removing a detail the CV states is refused too.
+    const removed = await call(suggestion.PATCH, "PATCH", "/x", { revisionId, action: "approveEdit", text: "Developed a group project using Python to classify plant images" }, { id, sid: state.suggestions[0].id });
+    expect([removed.status, removed.data.message]).toEqual([422, expect.stringMatching(/^Removes details from your CV: machine learning\./)]);
   });
 
   it("rejects decisions on a stale revision after inputs change", async () => {
@@ -292,6 +295,24 @@ describe("live Step 5", () => {
     expect(fetch.mock.calls[0][1].body).not.toContain("jane.doe@example.com");
   });
 
+  it("checks a saved cover letter against the approved CV, advert and Step 1 answers, and only warns", async () => {
+    const { id, revisionId } = await analysedApp();
+    const generated = (await call(letter.POST, "POST", "/x", undefined, { id })).data.state;
+    const notes = generated.pack.meta.warnings.filter((w: string) => !w.startsWith("Check before sending"));
+    const save = (coverLetter: string) => call(pack.PATCH, "PATCH", "/x", { revisionId, coverLetter }, { id });
+
+    const bad = await save("Dear Hiring Team at Example Robotics Ltd,\n\nI led a team at Google using C++.\n\nYours sincerely,\n[Your name]");
+    expect(bad.status).toBe(200); // saved: the letter is the user's own
+    expect(bad.data.state.pack.coverLetter).toContain("Google");
+    const warnings = bad.data.state.pack.meta.warnings.join(" ");
+    expect(warnings).toMatch(/Check before sending: Adds details not found in your CV, the advert or your Step 1 answers: Google/);
+    expect(warnings).toMatch(/mentions C\+\+, which your CV doesn't show/);
+    expect(bad.data.state.pack.meta.warnings).toEqual(expect.arrayContaining(notes)); // the draft's own notes stay
+
+    const good = await save("Dear Hiring Team at Example Robotics Ltd,\n\nI worked on a group project using Python.\n\nYours sincerely,\n[Your name]");
+    expect(good.data.state.pack.meta.warnings.filter((w: string) => w.startsWith("Check before sending"))).toEqual([]);
+  });
+
   it("keeps skill gaps to unevidenced requirements, with the app's ids and no invented links", async () => {
     const { id, state } = await analysedApp();
     const coverage = state.revision.analysis.coverage as { requirementId: string; status: string }[];
@@ -320,51 +341,81 @@ describe("live Step 5", () => {
     expect(s.skills.gaps[0].recommendations[1].costCategory).toBe("paid"); // a free trial is paid
   });
 
-  it("researches with real search links only, never sends the CV, and keeps generic overviews claim-free", async () => {
+  it("researches with real search links only, labels sources by site, checks claims and dates against the pages, and never sends the CV", async () => {
     const { id } = await analysedApp();
     process.env.AI_PROVIDER = "openai";
     process.env.OPENAI_API_KEY = "sk-test";
     const careers = "https://www.example-robotics.test/careers";
-    const forum = "https://forum.example.test/thread/1";
+    const reddit = "https://www.reddit.com/r/UKJobs/comments/1/graduate_interviews/";
+    const findings = "An online form, then an assessment centre. On Reddit, candidates say Example Robotics runs a video interview.";
+    const at = (text: string) => ({ start_index: findings.indexOf(text), end_index: findings.indexOf(text) + text.length });
     const annotations = [
-      { type: "url_citation", url: `${careers}?utm_source=openai`, title: "Careers" },
-      { type: "url_citation", url: careers, title: "Careers again" },
-      { type: "url_citation", url: forum, title: "Forum" },
+      { type: "url_citation", url: `${careers}?utm_source=openai`, title: "Careers", ...at("An online form") },
+      { type: "url_citation", url: careers, title: "Careers again", ...at("assessment centre") },
+      { type: "url_citation", url: reddit, title: "Graduate interviews?", ...at("runs a video interview") }, // the title doesn't name the employer
       { type: "url_citation", url: "https://www.youtube.com/watch?v=1", title: "Meet Example Robotics graduates" },
       { type: "url_citation", url: "https://jobs.other-firm.test/graduate", title: "Another firm's graduate scheme" },
     ];
-    const search = () =>
-      new Response(JSON.stringify({ status: "completed", output: [{ type: "web_search_call" }, { type: "message", content: [{ type: "output_text", text: "An online form, then an assessment centre.", annotations }] }] }), { status: 200 });
-    const src = (id: string, url: string, type: string) => ({ id, title: id, url, type, publishedAt: null, accessedAt: null, excerpt: "Says so.", mock: true });
+    const search = (a = annotations) =>
+      new Response(JSON.stringify({ status: "completed", output: [{ type: "web_search_call" }, { type: "message", content: [{ type: "output_text", text: findings, annotations: a }] }] }), { status: 200 });
+    const src = (id: string, url: string, type: string) => ({ id, title: id, url, type, publishedAt: "2020-01-01", accessedAt: null, excerpt: "Says so.", mock: true });
+    const claim = (id: string, text: string, sourceIds = ["s1"]) => ({ id, stageId: "st1", text, sourceIds, conflictsWith: [] });
     const insights = {
       isGeneric: false,
       uncertainty: "Based on two pages.",
-      deadline: null,
+      deadline: "2026-12-18",
       stages: [{ id: "st1", order: 1, name: "Online form", description: "Apply online.", tips: ["Be concise."] }],
       claims: [
-        { id: "c1", stageId: "st1", text: "There is an online form.", sourceIds: ["s1"], conflictsWith: [] },
-        { id: "c2", stageId: "st1", text: "Everyone gets an offer.", sourceIds: ["s9"], conflictsWith: [] },
+        claim("c1", "There is an online form."),
+        claim("c2", "Everyone gets an offer.", ["s9"]),
+        claim("c3", "Only candidates who perform well reach the assessment centre."),
+        claim("c4", "Applications close on 18 December 2026."),
+        claim("c5", "Applications close on 22 January 2027."),
       ],
-      sources: [src("s1", "https://evil.example/phish", "official"), src("s2", forum, "anecdotal"), src("s3", "https://www.youtube.com/watch?v=1", "official"), src("s4", "https://jobs.other-firm.test/graduate", "official"), src("s9", "https://made-up.example", "official")],
+      sources: [src("s1", "https://evil.example/phish", "official"), src("s2", reddit, "official"), src("s3", "https://www.youtube.com/watch?v=1", "official"), src("s4", "https://jobs.other-firm.test/graduate", "official"), src("s9", "https://made-up.example", "official")],
     };
-    const fetch = vi.fn().mockResolvedValueOnce(search()).mockResolvedValueOnce(reply(insights));
+    const page = '<html><head><meta property="article:published_time" content="2025-03-12"></head><body><p>Example Robotics graduate programme: an online form, then an assessment centre.</p><p>Advert Closing Date: 22 January 2027</p></body></html>';
+    const routed = (reply1: object, a = annotations) =>
+      vi.fn(async (url: string | URL, init?: { body?: string }) => {
+        if (String(url) === "https://api.openai.com/v1/responses") return JSON.parse(init!.body!).tools ? search(a) : reply(reply1);
+        return String(url) === careers ? new Response(page, { status: 200, headers: { "content-type": "text/html" } }) : new Response("Forbidden", { status: 403 });
+      });
+    const fetch = routed(insights);
     vi.stubGlobal("fetch", fetch);
 
     const s = (await call(company.POST, "POST", "/x", undefined, { id })).data.state;
     expect(s.research.mode).toBe("live");
-    expect(s.research.sources.map((x: { id: string; url: string; type: string; mock: boolean }) => [x.id, x.url, x.type, x.mock])).toEqual([
-      ["s1", careers, "official", false], // the search's link, without tracking, not the model's
-      ["s2", forum, "anecdotal", false],
-      ["s3", "https://www.youtube.com/watch?v=1", "unknown", false], // not the employer's own site
+    const today = new Date().toISOString().slice(0, 10);
+    expect(s.research.sources.map((x: { id: string; url: string; type: string; publishedAt: string | null; accessedAt: string; mock: boolean }) => [x.id, x.url, x.type, x.publishedAt, x.accessedAt, x.mock])).toEqual([
+      ["s1", careers, "official", "2025-03-12", today, false], // the search's link without tracking, and the page's own date
+      ["s2", reddit, "anecdotal", null, today, false], // a candidate-report site, whatever the model said
+      ["s3", "https://www.youtube.com/watch?v=1", "unknown", null, today, false], // not the employer's own site
     ]); // s4 is about another company, so it's dropped
-    expect(s.research.claims.map((c: { id: string }) => c.id)).toEqual(["c1"]); // the claim citing an invented source is gone
-    expect(JSON.parse(fetch.mock.calls[0][1].body).tools).toEqual([{ type: "web_search" }]);
-    for (const [, init] of fetch.mock.calls) expect(init.body).not.toContain("line-following");
+    // c2 cites an invented source, c3 adds a detail the page doesn't state, c4's date isn't on the page.
+    expect(s.research.claims.map((c: { id: string }) => c.id)).toEqual(["c1", "c5"]);
+    expect(s.research.deadline).toBeNull(); // 18 December 2026 isn't on the cited page
+    const structuring = fetch.mock.calls.find(([url, init]) => String(url).includes("openai") && !JSON.parse(init!.body!).tools)!;
+    expect(structuring[1]!.body).toContain("Advert Closing Date: 22 January 2027"); // the model sees the page's text
+    expect(structuring[1]!.body).not.toContain("other-firm");
+    for (const [url, init] of fetch.mock.calls) if (String(url).includes("openai")) expect(init!.body).not.toContain("line-following");
 
-    // A generic overview (nothing found about this employer) keeps no claims.
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(search()).mockResolvedValueOnce(reply({ ...insights, isGeneric: true })));
+    // A deadline written on the page is kept.
+    vi.stubGlobal("fetch", routed({ ...insights, deadline: "22 January 2027" }));
+    expect((await call(company.POST, "POST", "/x", undefined, { id })).data.state.research.deadline).toBe("2027-01-22");
+
+    // A generic overview (nothing found about this employer's own process) keeps no claims.
+    vi.stubGlobal("fetch", routed({ ...insights, isGeneric: true }));
     const g = (await call(company.POST, "POST", "/x", undefined, { id })).data.state;
     expect([g.research.isGeneric, g.research.claims.length]).toEqual([true, 0]);
+
+    // No usable sources: the typical stages, with no source, page, service or other employer named, and no second call.
+    const none = routed(insights, [annotations[4]]);
+    vi.stubGlobal("fetch", none);
+    const n = (await call(company.POST, "POST", "/x", undefined, { id })).data.state.research;
+    expect(none).toHaveBeenCalledTimes(1);
+    expect([n.isGeneric, n.sources.length, n.claims.length]).toEqual([true, 0, 0]);
+    expect(n.uncertainty).toMatch(/^No sources found for Example Robotics Ltd\./);
+    expect(JSON.stringify(n)).not.toMatch(/careers|service|website|other-firm|Another firm/i);
   });
 
   it("asks a new question each time and returns STAR feedback in order", async () => {
@@ -405,7 +456,10 @@ describe("live chat", () => {
     const sent = JSON.parse(fetch.mock.calls[0][1].body).input[0].content;
     expect(sent).toContain("live question");
     expect(sent).not.toContain("mock question");
-    expect(sent).not.toContain("Jane"); // the CV text is never part of the chat context
+    expect(sent).toContain("BSc Artificial Intelligence, Example University"); // the CV, so answers about it are grounded
+    expect(sent).not.toContain("jane.doe@example.com"); // but never the header's name and contact details
+    expect(sent).not.toContain("Jane Doe");
+    expect(sent).toContain('"answers":{"goals":""');
     const last = s.chat.at(-1);
     expect([last.mode, last.content]).toEqual(["live", "See Step 2."]);
     expect(last.meta.references).toEqual([{ kind: "suggestion", id: state.suggestions[0].id }]);

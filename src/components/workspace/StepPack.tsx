@@ -1,10 +1,11 @@
 "use client";
 
-import { CheckCircle2, Download, XCircle } from "lucide-react";
-import { useState } from "react";
+import { CalendarPlus, CheckCircle2, Download, XCircle } from "lucide-react";
+import { useState, useSyncExternalStore } from "react";
 import { track } from "@/components/track";
 import { Alert, api, Badge, Button, Card, inputCls, useAction } from "@/components/ui";
 import type { State, StepProps } from "@/components/workspace/types";
+import { addDays, buildIcs, daysBetween, londonToday } from "@/lib/calendar";
 
 const STATUSES = ["draft", "applied", "test", "interview", "offer", "rejected"];
 
@@ -82,7 +83,7 @@ export function StepPack({ state, setState, goTo }: StepProps) {
       <Card aria-labelledby="letter-heading" className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <h2 id="letter-heading" className="text-lg font-semibold">Cover letter</h2>
-          {state.pack.meta && <Badge tone="violet">Draft from {state.pack.meta.mode} provider — edit freely</Badge>}
+          {state.pack.meta && state.pack.meta.mode !== "user" && <Badge tone="violet">Draft from {state.pack.meta.mode} provider — edit freely</Badge>}
         </div>
         <p className="text-sm text-slate-700">Built from your approved CV and the advert only. It won&apos;t include company facts that haven&apos;t been verified.</p>
         {state.pack.stale && (
@@ -110,6 +111,7 @@ export function StepPack({ state, setState, goTo }: StepProps) {
         {gen.error && <Alert tone="error">{gen.error}</Alert>}
         {state.pack.meta && state.pack.meta.warnings.length > 0 && (
           <Alert tone="warning" title="Before you send it">
+            <p className="mb-1">Checked against your approved CV, the advert and your Step 1 answers each time you save. These are warnings only: the letter is yours to send.</p>
             <ul className="list-disc pl-4">
               {state.pack.meta.warnings.map((w) => (
                 <li key={w}>{w}</li>
@@ -187,9 +189,11 @@ export function StepPack({ state, setState, goTo }: StepProps) {
 
       <Interview state={state} post={post} />
 
+      <Reminders state={state} goTo={goTo} />
+
       <Card aria-labelledby="status-heading">
         <h2 id="status-heading" className="text-lg font-semibold">Application status</h2>
-        <p className="mb-2 text-sm text-slate-600">For your own tracking only. Nothing is submitted to the employer and no reminders are sent.</p>
+        <p className="mb-2 text-sm text-slate-600">For your own tracking only. Nothing is submitted to the employer.</p>
         <label htmlFor="status" className="sr-only">
           Application status
         </label>
@@ -209,6 +213,108 @@ export function StepPack({ state, setState, goTo }: StepProps) {
         {status.error && <Alert tone="error">{status.error}</Alert>}
       </Card>
     </div>
+  );
+}
+
+const longDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+const noSubscribe = () => () => {};
+
+/** Deadline countdown and a calendar file. Nothing is sent: the countdown shows here, and the file's reminders run in the user's own calendar. */
+function Reminders({ state, goTo }: { state: State; goTo: StepProps["goTo"] }) {
+  const a = state.application;
+  // Today is read in the browser only, so the server's render never disagrees with it.
+  const today = useSyncExternalStore(noSubscribe, () => londonToday(), () => null);
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const items = state.pack.checklist.filter((i) => i.id !== "deadline" && !i.done);
+  const days = a.deadline && today ? daysBetween(today, a.deadline) : null;
+  const countdown =
+    days === null ? null : days > 0 ? `${days} day${days === 1 ? "" : "s"} left until your deadline` : days === 0 ? "Your deadline is today" : `Your deadline passed ${-days} day${days === -1 ? "" : "s"} ago`;
+  const chosen = Object.entries(picked);
+
+  const download = () => {
+    const app = `${a.role || "Application"}${a.company ? ` at ${a.company}` : ""}`;
+    const events = [
+      ...(a.deadline ? [{ title: `Application deadline: ${app}`, date: a.deadline, description: "From CareerAssist AI. Check the advert for the exact closing time.", alarms: ["-P6DT15H", "-PT15H"] }] : []),
+      ...chosen.map(([id, date]) => ({ title: items.find((i) => i.id === id)?.text ?? id, date, description: `Preparation for: ${app}`, alarms: ["PT9H"] })),
+    ];
+    const url = URL.createObjectURL(new Blob([buildIcs(events)], { type: "text/calendar;charset=utf-8" }));
+    const link = Object.assign(document.createElement("a"), { href: url, download: `reminders-${(a.company || "application").replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.ics` });
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <Card aria-labelledby="reminders-heading" className="space-y-3">
+      <h2 id="reminders-heading" className="text-lg font-semibold">Reminders</h2>
+      <p className="text-sm text-slate-600">
+        The countdown shows here, and the calendar file adds reminders to your own calendar app. CareerAssist doesn&apos;t send emails or notifications.
+      </p>
+      <div>
+        <h3 className="text-sm font-semibold">Deadline reminder</h3>
+        {!a.deadline ? (
+          <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-700">
+            No deadline set.
+            <Button size="sm" variant="secondary" onClick={() => goTo(1)}>
+              Add it in Step 1
+            </Button>
+          </p>
+        ) : countdown && days! <= 7 ? (
+          <div className="mt-1">
+            <Alert tone="warning" title={countdown}>
+              Deadline: {longDate(a.deadline)}.
+            </Alert>
+          </div>
+        ) : (
+          <p className="mt-1 text-sm text-slate-700">
+            {countdown && <span className="font-medium">{countdown}: </span>}
+            {longDate(a.deadline)}.
+          </p>
+        )}
+      </div>
+      <fieldset>
+        <legend className="text-sm font-semibold">Schedule reminders</legend>
+        <p className="mb-2 text-sm text-slate-600">
+          Pick checklist items and a day for each. They go in the file as all-day events with a reminder at 9am
+          {a.deadline ? ", together with your deadline (reminders 7 days and 1 day before)" : ""}.
+        </p>
+        <ul className="space-y-1.5">
+          {items.map((item) => (
+            <li key={item.id} className="flex flex-wrap items-center gap-2 text-sm">
+              <label className="flex flex-1 items-start gap-2">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4"
+                  checked={item.id in picked}
+                  disabled={!today}
+                  onChange={(e) =>
+                    setPicked((p) => {
+                      const next = { ...p };
+                      if (e.target.checked) next[item.id] = addDays(today!, 1);
+                      else delete next[item.id];
+                      return next;
+                    })
+                  }
+                />
+                <span>{item.text}</span>
+              </label>
+              {item.id in picked && (
+                <input
+                  type="date"
+                  aria-label={`Reminder date for: ${item.text}`}
+                  className={`${inputCls} w-auto`}
+                  value={picked[item.id]}
+                  min={today ?? undefined}
+                  onChange={(e) => e.target.value && setPicked((p) => ({ ...p, [item.id]: e.target.value }))}
+                />
+              )}
+            </li>
+          ))}
+        </ul>
+      </fieldset>
+      <Button variant="secondary" disabled={!a.deadline && !chosen.length} onClick={download}>
+        <CalendarPlus className="h-4 w-4" aria-hidden /> Download calendar file (.ics)
+      </Button>
+    </Card>
   );
 }
 

@@ -66,7 +66,19 @@ test("study tasks T1–T5: sample flow from inputs to interview feedback, persis
   await letter.fill("Dear Hiring Team,\n\nMy own edited letter.");
   await page.getByRole("button", { name: "Save letter" }).click();
   await expect(page.getByRole("link", { name: /Download letter/ })).toBeVisible();
-  await expect(page.getByText(/Start: Short self-paced introduction to C\+\+/)).toBeVisible();
+  await expect(page.locator('[aria-labelledby="checklist-heading"]').getByText(/Start: Short self-paced introduction to C\+\+/)).toBeVisible();
+
+  // Reminders: no deadline in the sample, so the calendar file needs a picked item.
+  const reminders = page.locator('[aria-labelledby="reminders-heading"]');
+  await expect(reminders.getByText("No deadline set.")).toBeVisible();
+  const ics = reminders.getByRole("button", { name: "Download calendar file (.ics)" });
+  await expect(ics).toBeDisabled();
+  await reminders.getByRole("checkbox", { name: /Start: Short self-paced introduction/ }).check();
+  const calendar = page.waitForEvent("download");
+  await ics.click();
+  const icsText = readFileSync(await (await calendar).path(), "utf8");
+  expect(icsText).toMatch(/^BEGIN:VCALENDAR/);
+  expect(icsText).toContain("SUMMARY:Start: Short self-paced introduction to C++");
 
   const download = page.waitForEvent("download");
   await page.getByRole("link", { name: "Approved CV (Word .docx)" }).click();

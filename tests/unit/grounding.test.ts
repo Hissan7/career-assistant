@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { structureCv, extractRequirements } from "@/lib/documents/structure";
-import { checkedCoverage, combinedGrounding, newFactCheck, structuralCheck } from "@/lib/workflows/grounding";
+import { checkedCoverage, combinedGrounding, newFactCheck, removedFacts, structuralCheck } from "@/lib/workflows/grounding";
 import { fixture } from "../helpers";
 
 const cv = fixture("jane-doe-cv.txt");
@@ -117,5 +117,29 @@ describe("checkedCoverage", () => {
       ["r2", "not_evidenced", 0], // the header is never evidence, and invented quotes don't count
       ["r3", "not_evidenced", 0],
     ]);
+  });
+});
+
+describe("removedFacts", () => {
+  const degree = "BSc Artificial Intelligence, King's College London, 2:1, 2021–2024";
+  it.each([
+    ["BSc Artificial Intelligence, King's College London, 2021–2024", "2:1"],
+    ["BSc Artificial Intelligence, King's College London, First, 2021–2024", "2:1"],
+    ["BSc Artificial Intelligence, 2:1, 2021–2024", "King's, College, London"],
+    ["Artificial Intelligence degree, King's College London, 2:1, 2021–2024", "BSc"],
+    ["BSc Artificial Intelligence, King's College London, 2:1, 2021–2023", "2024"],
+  ])("flags dropped or changed details: %s", (text, gone) => {
+    expect(removedFacts(degree, text)).toBe(`Removes details from your CV: ${gone}.`);
+  });
+
+  it("allows rewording that keeps every detail", () => {
+    expect(removedFacts(degree, "King's College London: BSc Artificial Intelligence (2:1), 2021–2024")).toBeNull();
+    expect(removedFacts(draft.originalText, draft.suggestedText)).toBeNull();
+  });
+
+  it("withholds a suggestion that removes a detail", () => {
+    const line = sections.flatMap((s) => s.blocks).find((b) => /2021 to 2024/.test(b.text))!;
+    const problem = structuralCheck({ ...draft, blockId: line.id, originalText: line.text, suggestedText: line.text.replace(", 2021 to 2024", ""), evidence: [] }, sections, requirements);
+    expect(problem).toBe("Removes details from your CV: 2021, 2024.");
   });
 });

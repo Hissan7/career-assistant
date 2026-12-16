@@ -228,7 +228,7 @@ export function StepInputs({ state, setState, goTo, chatLive, aiLive }: StepProp
           <Alert tone={agreed ? "info" : "warning"} title="Privacy and processing">
             <p>
               When you confirm, your CV text, the job advert and your details are sent to OpenAI so its model can analyse them. Later steps send the parts they need (for
-              example your approved CV for the cover letter, or the company name for the web search). Everything is also saved in this app&apos;s database. OpenAI says it
+              example your approved CV for the cover letter, or the company name for the web search), and each assistant message sends your CV text and these answers. Everything is also saved in this app&apos;s database. OpenAI says it
               does not train its models on API data by default. If you&apos;d rather not share your own CV, use the fictional sample above.
             </p>
             {agreed ? (
@@ -243,7 +243,7 @@ export function StepInputs({ state, setState, goTo, chatLive, aiLive }: StepProp
           <Alert tone="info" title="Privacy and processing">
             Your CV and advert are processed by fixed rules inside this app and saved in its database; they are not sent to an external AI service.
             {chatLive &&
-              " The assistant chat uses OpenAI: if you use it, your messages and a summary of this application (company, role, job requirements, suggestion reasons and hiring-stage names, not your CV text) are sent to OpenAI. The chat asks for your agreement first."}
+              " The assistant chat uses OpenAI: if you use it, each message is sent to OpenAI with your CV text (without your name and contact details), your answers on this page and a summary of this application. The chat asks for your agreement first."}
           </Alert>
         )}
         {changed && (

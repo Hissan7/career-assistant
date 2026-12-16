@@ -6,7 +6,7 @@ import { computeCoverage, renderCvText, structureCv } from "@/lib/documents/stru
 import { textWarnings } from "@/lib/documents/parse";
 import { ApiError, LIMITS, notFound, withLock } from "@/lib/security/api";
 import { detailsSchema, getOwned, providerFor, type RevisionAnalysis } from "@/lib/workflows/applications";
-import { checkedCoverage, combinedGrounding, newFactCheck, structuralCheck } from "@/lib/workflows/grounding";
+import { checkedCoverage, combinedGrounding, newFactCheck, removedFacts, structuralCheck } from "@/lib/workflows/grounding";
 
 export const inputsSchema = z.object({
   cvText: z.string(),
@@ -141,8 +141,9 @@ export async function decideSuggestion(userId: string, applicationId: string, su
     const approvedText = input.action === "approveEdit" ? input.text : s.suggestedText;
     if (input.action === "approveEdit") {
       const check = newFactCheck(approvedText, revision.cvText);
-      if (check.verdict === "unsupported")
-        throw new ApiError(422, "unsupported_edit", `${check.reason} If this is true, add it to your CV in Step 1 first so it becomes part of your confirmed CV.`);
+      const problems = [removedFacts(s.originalText, approvedText), check.verdict === "unsupported" ? check.reason : null].filter(Boolean);
+      if (problems.length)
+        throw new ApiError(422, "unsupported_edit", `${problems.join(" ")} Keep the details your CV states; if something new is true, add it to your CV in Step 1 first so it becomes part of your confirmed CV.`);
     }
     const others = await tx.suggestion.count({ where: { revisionId: revision.id, blockId: s.blockId, status: "accepted", id: { not: s.id } } });
     if (others) throw new ApiError(409, "conflict", "Another approved change already edits this line. Reset it first.");

@@ -3,8 +3,9 @@
 import { useState, useSyncExternalStore } from "react";
 
 const KEY = "careerassist-openai-consent";
-// Agreeing to send the CV ("cv") also covers the chat, which sends less; not the other way round.
-const LEVELS = ["chat", "cv"] as const;
+// Agreeing in Step 1 ("cv") also covers the assistant, which sends the same CV text; not the other way round.
+// The assistant's level was renamed from "chat" when it started receiving the CV, so earlier agreements don't carry over.
+const LEVELS = ["assistant", "cv"] as const;
 type Level = (typeof LEVELS)[number];
 const rank = (v: string | null) => LEVELS.indexOf(v as Level);
 const onStorage = (cb: () => void) => {

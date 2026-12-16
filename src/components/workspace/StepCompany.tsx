@@ -15,13 +15,25 @@ const SOURCE_TYPE: Record<string, { text: string; tone: "indigo" | "amber" | "sl
   unknown: { text: "Unknown source", tone: "slate" },
 };
 
+const ukDate = (iso: string, day = true) =>
+  new Date(iso.length === 7 ? `${iso}-01` : iso).toLocaleDateString("en-GB", { ...(day ? { day: "numeric" } : {}), month: "short", year: "numeric", timeZone: "UTC" });
+
+/** "Published Mar 2025" (or "Updated …") from the page's own metadata, and "Checked 16 Dec 2026" for when the app looked it up. */
+function sourceDates(s: Source): { published: string | null; checked: string | null } {
+  const m = s.publishedAt?.match(/^(updated )?(\d{4}-\d{2})/);
+  return {
+    published: s.publishedAt ? (m ? `${m[1] ? "Updated" : "Published"} ${ukDate(m[2], false)}` : `Published ${s.publishedAt}`) : null,
+    checked: s.accessedAt ? `Checked ${ukDate(s.accessedAt)}` : null,
+  };
+}
 
 function SourceLabel({ source }: { source: Source }) {
   const t = SOURCE_TYPE[source.type];
+  const { published, checked } = sourceDates(source);
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       <Badge tone={t.tone}>{t.text}</Badge>
-      <Badge>{source.publishedAt ? `Published ${source.publishedAt}` : "Date unknown"}</Badge>
+      <Badge>{[published, checked].filter(Boolean).join(" · ") || "Date unknown"}</Badge>
       {source.mock && <MockLabel />}
     </span>
   );
@@ -59,8 +71,8 @@ export function StepCompany({ state, setState, aiLive }: StepProps) {
       {aiLive ? (
         <Alert tone="info" title="Live web search">
           OpenAI searches the web for {a.company}&apos;s hiring process and summarises what it finds. Only the company name, role and application type are sent, never your
-          CV. Every claim links to a page the search found: Official means the company&apos;s own site, Anecdotal means candidate reports. Pages can be out of date, so
-          check the company&apos;s careers site before relying on dates.
+          CV. Every claim links to a page the search found: Official means the company&apos;s own site, Anecdotal means candidate reports (such as Reddit or Glassdoor), and
+          Unknown source means anything else. Dates are only shown if they are written on the cited page. Pages can be out of date, so check the advert before relying on dates.
         </Alert>
       ) : (
         <Alert tone="info" title="No web search">
@@ -91,7 +103,11 @@ export function StepCompany({ state, setState, aiLive }: StepProps) {
           </Alert>
           <p className="text-sm text-slate-700">
             <span className="font-semibold">Application deadline: </span>
-            {a.deadline ? `${new Date(a.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })} (from your details in Step 1)` : r.deadline ?? "Unknown"}
+            {a.deadline
+              ? `${new Date(a.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })} (from your details in Step 1)`
+              : r.deadline
+                ? `${/^\d{4}-\d{2}-\d{2}$/.test(r.deadline) ? new Date(r.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : r.deadline} (written on a source page below; check the advert)`
+                : "Deadline unknown — check the advert"}
           </p>
 
           <section aria-labelledby="timeline-heading">
@@ -151,8 +167,12 @@ export function StepCompany({ state, setState, aiLive }: StepProps) {
           </section>
 
           <section aria-labelledby="sources-heading">
-            <h2 id="sources-heading" className="mb-3 text-lg font-semibold">Sources ({r.sources.length})</h2>
-            {r.sources.length === 0 && <p className="text-sm text-slate-600">No sources: nothing was retrieved, so no company-specific claims are shown.</p>}
+            <h2 id="sources-heading" className="mb-3 text-lg font-semibold">Sources{r.sources.length > 0 && ` (${r.sources.length})`}</h2>
+            {r.sources.length === 0 && (
+              <p className="text-sm text-slate-600">
+                {r.mode === "live" ? "No sources found for this company" : "No sources: this prototype doesn't search the web"}, so no company-specific claims are shown.
+              </p>
+            )}
             <ul className="space-y-2">
               {r.sources.map((s) => {
                 const url = safeHttpUrl(s.url);
@@ -178,10 +198,10 @@ export function StepCompany({ state, setState, aiLive }: StepProps) {
                             "No link — illustrative example, not a real page"
                           )}
                         </dd>
-                        <dt className="font-medium">Published</dt>
-                        <dd>{s.publishedAt ?? "Date unknown"}</dd>
-                        <dt className="font-medium">Accessed</dt>
-                        <dd>{s.accessedAt ?? "Not retrieved"}</dd>
+                        <dt className="font-medium">Page date</dt>
+                        <dd>{sourceDates(s).published ?? "Not stated on the page"}</dd>
+                        <dt className="font-medium">Checked</dt>
+                        <dd>{s.accessedAt ? ukDate(s.accessedAt) : "Not retrieved"}</dd>
                         <dt className="font-medium">Summary</dt>
                         <dd>{s.excerpt}</dd>
                       </dl>

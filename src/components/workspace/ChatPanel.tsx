@@ -14,7 +14,7 @@ export function ChatPanel({ state, setState, stage, live }: { state: State; setS
   const { pending, error, run } = useAction();
   const listRef = useRef<HTMLOListElement>(null);
   // Live chat sends data to OpenAI, so nothing is sent until the user agrees (remembered in this browser).
-  const [agreed, agree] = useAiConsent("chat");
+  const [agreed, agree] = useAiConsent("assistant");
   const blocked = live && !agreed;
 
   useEffect(() => {
@@ -53,8 +53,9 @@ export function ChatPanel({ state, setState, stage, live }: { state: State; setS
         {blocked && (
           <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-950">
             <p>
-              This assistant is answered by OpenAI. When you send a message, it and a summary of this application (company, role, job requirements, suggestion reasons and
-              hiring-stage names) are sent to OpenAI. Your CV text is not sent. Don&apos;t type anything you wouldn&apos;t want shared.
+              This assistant is answered by OpenAI. Each time you send a message, it is sent to OpenAI with your CV text (without your name and contact details), your
+              Step 1 answers (goals, career gap note, hours, budget and exams) and a summary of this application (company, role, job requirements, suggestion reasons and
+              hiring-stage names). Don&apos;t type anything you wouldn&apos;t want shared.
             </p>
             <Button
               size="sm"

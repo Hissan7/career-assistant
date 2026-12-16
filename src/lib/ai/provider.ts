@@ -76,6 +76,10 @@ export interface ChatContext {
   research: { stages: string[]; sourceTypes: string[]; isGeneric: boolean } | null;
   /** What the user has already done in Steps 4 and 5. */
   done: { skillPlan: boolean; coverLetter: boolean; interviewAnswers: number };
+  /** The confirmed CV without its header (name and contact details), or null before Step 1. */
+  cv: string | null;
+  /** The user's Step 1 answers. */
+  answers: { goals: string; careerGap: string; hoursPerWeek: number; budget: string; examConstraints: boolean };
 }
 export interface ChatInput {
   message: string;

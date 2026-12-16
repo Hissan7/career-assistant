@@ -33,10 +33,12 @@ function words(text: string): string[] {
   return text.match(/[A-Za-z][A-Za-z+#'-]*|\d+(?:[.,]\d+)*%?|[£$€%]/g) ?? [];
 }
 
+/** Sentence-initial capitals are not treated as names ("Finished a course…"). */
+const lowerSentenceStarts = (text: string) => text.replace(/(^|[.!?;:]\s+|\n)([A-Z])(?=[a-z])/g, (_m, p: string, c: string) => p + c.toLowerCase());
+
 export function newFactCheck(proposed: string, sourceCv: string): GroundingResult {
   const vocab = new Set([...words(sourceCv), ...acronyms(sourceCv)].map((w) => w.toLowerCase()));
-  // Sentence-initial capitals are not treated as names ("Finished a course…").
-  const body = proposed.replace(/(^|[.!?;:]\s+|\n)([A-Z])(?=[a-z])/g, (_m, p: string, c: string) => p + c.toLowerCase());
+  const body = lowerSentenceStarts(proposed);
   const fresh = [...new Set(words(body).filter((w) => !vocab.has(w.toLowerCase())))];
   const sourceSkills = new Set(skillsIn(sourceCv).map((s) => s.key));
   const facts = fresh.filter(
@@ -65,6 +67,23 @@ export function newFactCheck(proposed: string, sourceCv: string): GroundingResul
   return { verdict: "supported", reason: "Only rewords text already in the CV; no new facts detected.", verifiedEvidence: [] };
 }
 
+const GRADE = /\b\d:\d\b|\bfirst[- ]class\b|\b(?:distinction|merit|honours|gpa)\b/gi;
+
+/** Facts a rewrite of one CV line must keep: grades (2:1, GPA), numbers and dates, and names (capitalised words mid-sentence: degrees, employers, months, First). */
+function keyFacts(text: string): string[] {
+  const rest = text.replace(/\b\d:\d\b/g, " "); // "2:1" is one fact, not the numbers 2 and 1
+  const names = words(lowerSentenceStarts(rest)).filter((w) => /^[A-Z]/.test(w) && w !== "I" && !ALLOWED_NEW_WORDS.has(w.toLowerCase()));
+  return [...new Set([...(text.match(GRADE) ?? []), ...words(rest).filter((w) => /\d/.test(w)), ...names])];
+}
+
+/** Details of the original line (and skills it names) that the rewrite drops or changes ("2:1" → "First" drops "2:1"). Null when every one is kept. */
+export function removedFacts(original: string, proposed: string): string | null {
+  const kept = new Set([...words(proposed), ...(proposed.match(GRADE) ?? [])].map((w) => w.toLowerCase()));
+  const keptSkills = new Set(skillsIn(proposed).map((k) => k.key));
+  const gone = [...keyFacts(original).filter((f) => !kept.has(f.toLowerCase())), ...skillsIn(original).filter((k) => !keptSkills.has(k.key)).map((k) => k.label)];
+  return gone.length ? `Removes details from your CV: ${gone.join(", ")}.` : null;
+}
+
 const TRIVIAL_WORDS = new Set("a an the in of and to for on at with".split(" "));
 
 /** Identifier and exact-span checks. Returns an error message, or null when the draft is structurally valid. */
@@ -77,6 +96,8 @@ export function structuralCheck(draft: SuggestionDraft, sections: CvSection[], r
   if (draft.suggestedText === draft.originalText) return "Suggestion does not change the text.";
   const significant = (t: string) => t.toLowerCase().match(/[a-z0-9+#]+/g)?.filter((w) => !TRIVIAL_WORDS.has(w)).join(" ") ?? "";
   if (significant(draft.suggestedText) === significant(draft.originalText)) return "Only adds or removes small words such as \"in\" or \"the\": too small to be worth reviewing.";
+  const removed = removedFacts(draft.originalText, draft.suggestedText);
+  if (removed) return removed;
   const reqIds = new Set(requirements.map((r) => r.id));
   if (draft.requirementIds.some((r) => !reqIds.has(r))) return "Refers to an unknown job requirement.";
   for (const e of draft.evidence) {
