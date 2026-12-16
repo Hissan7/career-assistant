@@ -1,0 +1,17 @@
+Sam Lee
+Manchester, UK | sam.lee@example.com
+
+EDUCATION
+BSc Computer Science, Example University, 2:1, 2022 to 2025
+
+PROJECT EXPERIENCE
+• Built a real-time object detector with YOLOv11n for image classification of road signs,
+drawing a bounding box around each sign and reaching 91% precision on a test set
+• Compared SVM, LDA and logistic regression classifiers on sensor readings from the
+Example Robotics lab to predict equipment faults
+Teaching Assistant, Example University, 2024 to 2025
+• Ran weekly lab sessions for first-year students
+
+Technical Skills & Languages
+Languages: Python, C++, SQL
+Tools: Git, Linux, Docker

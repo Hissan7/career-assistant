@@ -1,6 +1,6 @@
 import mammoth from "mammoth";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fixture } from "../helpers";
+import { binaryFixture, fixture } from "../helpers";
 
 // Route handlers are called directly against a temporary SQLite DB. next/headers is
 // replaced by an in-memory cookie jar so real auth and session code runs.
@@ -225,6 +225,25 @@ describe("review workflow", () => {
     expect(r.status).toBe(503);
     expect(r.data.code).toBe("provider_unavailable");
     expect(await prisma.suggestion.count({ where: { revisionId: i.data.revisionId } })).toBe(0);
+  });
+});
+
+describe("one evidence decision", () => {
+  it("agrees across Step 2 coverage, Step 4 gaps and the cover letter checks for YOLO and SVM wording", async () => {
+    const { joinWrappedBullets } = await import("@/lib/documents/parse");
+    const cvText = joinWrappedBullets(binaryFixture("wrapped-cv.txt").toString("utf8"));
+    const { id, revisionId, state } = await analysedApp(cvText);
+    const status = Object.fromEntries((state.revision.analysis.coverage as { requirementId: string; status: string }[]).map((c) => [c.requirementId, c.status]));
+    expect([status["computer-vision"], status["machine-learning"], status["ros-2"]]).toEqual(["evidenced", "evidenced", "not_evidenced"]);
+
+    const gaps = (await call(skills.POST, "POST", "/x", undefined, { id })).data.state.skills.gaps.map((g: { requirementId: string }) => g.requirementId);
+    expect(gaps).toContain("ros-2");
+    expect(gaps).not.toContain("computer-vision");
+    expect(gaps).not.toContain("machine-learning");
+
+    await call(letter.POST, "POST", "/x", undefined, { id });
+    const saved = await call(pack.PATCH, "PATCH", "/x", { revisionId, coverLetter: "Dear Hiring Team at Example Robotics Ltd,\n\nI have used machine learning and computer vision in my projects.\n\nYours sincerely,\n[Your name]" }, { id });
+    expect(saved.data.state.pack.meta.warnings.join(" ")).not.toMatch(/machine learning|computer vision/);
   });
 });
 

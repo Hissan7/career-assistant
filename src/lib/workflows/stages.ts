@@ -104,6 +104,11 @@ export async function saveSkills(userId: string, applicationId: string, input: z
   }
 }
 
+/** Remove the app's line and requirement ids the model sometimes cites in the letter, e.g. "(projects-2, skills-1)". */
+export function stripIdTags(text: string, ids: Set<string>): string {
+  return text.replace(/[ \t]*[([]\s*([\w-]+(?:\s*[,;]\s*[\w-]+)*)\s*[)\]]/g, (m, list: string) => (list.split(/\s*[,;]\s*/).every((id) => ids.has(id)) ? "" : m));
+}
+
 export async function generateCoverLetter(userId: string, applicationId: string) {
   const { app, revision, analysis, requirements } = await analysedRevision(userId, applicationId);
   return withLock(`letter:${revision.id}`, async () => {
@@ -119,6 +124,7 @@ export async function generateCoverLetter(userId: string, applicationId: string)
       w.replace(/\s*\(?(?:requirement\s+)?(?:id\s+)?\b(r\d+)\b\)?/gi, (m, id: string) => (reqText.has(id) ? ` "${reqText.get(id)}"` : m)).trim(),
     );
     const lineIds = new Set(allBlocks(body).map((b) => b.id));
+    letter.text = stripIdTags(letter.text, new Set([...lineIds, ...reqText.keys()]));
     letter.evidenceNotes = letter.evidenceNotes.filter((n) => lineIds.has(n.blockId) && requirements.some((r) => r.id === n.requirementId));
     letter.warnings.unshift(...letterChecks(letter.text, approvedText, revision.jobAdvert, app));
     const meta = { warnings: letter.warnings, evidenceNotes: letter.evidenceNotes, mode: provider.mode, provider: provider.name, generatedAt: new Date().toISOString() };

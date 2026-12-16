@@ -7,17 +7,21 @@ import { blockMentions, keywordsFor } from "@/lib/workflows/lexicon";
 const KNOWN_HEADINGS =
   /^(profile|personal (statement|profile)|summary|about me|education|(work |professional |relevant )?experience|employment( history)?|projects?|(technical |key )?skills|interests|achievements|awards|certifications?|volunteering|leadership|languages|publications|references|career (break|gap)|other)$/i;
 
-const BULLET = /^\s*(?:[-*•▪◦]|\d+[.)])\s+/;
+export const BULLET = /^\s*(?:[-*•▪◦●○■□►➢–\uf0b7]|\d+[.)])\s+/;
+/** Section nouns, so mixed-case headings such as "Skills & Languages" or "Relevant Experience" are found. */
+const SECTION_WORD = /\b(skills|experience|education|projects|interests|achievements|awards|certifications|languages|publications|references|qualifications|activities|competencies|technologies|volunteering)\b/i;
 
 function slug(text: string): string {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "section";
 }
 
-function isHeading(line: string): boolean {
+export function isHeading(line: string): boolean {
   const t = line.trim().replace(/:$/, "");
-  if (!t || t.length > 40 || BULLET.test(line) || /[.,;]$/.test(t)) return false;
+  if (!t || t.length > 40 || BULLET.test(line) || /[.,;:]/.test(t) || /\d/.test(t)) return false;
   if (KNOWN_HEADINGS.test(t)) return true;
-  return /[A-Z]/.test(t) && t === t.toUpperCase() && /^[A-Z &/-]+$/.test(t);
+  if (/[A-Z]/.test(t) && t === t.toUpperCase() && /^[A-Z &/-]+$/.test(t)) return true;
+  // Title Case with a section noun ("Technical Skills & Languages"), but not a job title such as "Research Assistant".
+  return SECTION_WORD.test(t) && t.split(/\s+/).length <= 5 && t.split(/\s+/).every((w) => /^[A-Z&/(]/.test(w) || /^(and|of|in|for|the)$/.test(w));
 }
 
 export function structureCv(text: string): CvSection[] {

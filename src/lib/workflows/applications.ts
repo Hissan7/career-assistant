@@ -73,24 +73,22 @@ export async function deleteApplication(userId: string, applicationId: string) {
 const sample = (file: string) => readFileSync(path.join(process.cwd(), "sample-data", file), "utf8");
 
 /** A synthetic application (fictional Jane Doe and Example Robotics Ltd). Inputs are prefilled but still need confirming. */
+export const SAMPLE_DETAILS = {
+  company: "Example Robotics Ltd",
+  role: "Graduate Robotics Engineer",
+  applicationType: "graduate-scheme",
+  goals: "Move into robotics software after my AI degree.",
+  hoursPerWeek: 5,
+  budget: "free",
+  examConstraints: true,
+} as const;
+
 export async function createSampleApplication(userId: string) {
-  return prisma.application.create({
-    data: {
-      userId,
-      company: "Example Robotics Ltd",
-      role: "Graduate Robotics Engineer",
-      applicationType: "graduate-scheme",
-      goals: "Move into robotics software after my AI degree.",
-      hoursPerWeek: 5,
-      budget: "free",
-      examConstraints: true,
-      isSample: true,
-    },
-  });
+  return prisma.application.create({ data: { userId, ...SAMPLE_DETAILS, isSample: true } });
 }
 
 export function sampleInputs() {
-  return { cvText: sample("jane-doe-cv.txt"), jobAdvert: sample("example-robotics-advert.txt") };
+  return { cvText: sample("jane-doe-cv.txt"), jobAdvert: sample("example-robotics-advert.txt"), details: SAMPLE_DETAILS };
 }
 
 export interface RevisionAnalysis {

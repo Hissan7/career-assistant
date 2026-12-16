@@ -221,6 +221,10 @@ function SuggestionCard({
           <p className="mt-1 rounded-md bg-indigo-50 p-3 text-sm text-slate-900">{shown}</p>
         </div>
       </div>
+      <p className="mt-3 text-sm text-slate-700">
+        <span className="font-semibold">Reason: </span>
+        {s.reason}
+      </p>
 
       {editing ? (
         <div className="mt-3 space-y-2">
@@ -323,10 +327,6 @@ function SuggestionCard({
 
       {why && (
         <div id={whyId} className="mt-3 space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm">
-          <p>
-            <span className="font-semibold">Reason: </span>
-            {s.reason}
-          </p>
           <div>
             <p className="font-semibold">Job requirement</p>
             <ul className="list-disc pl-5">

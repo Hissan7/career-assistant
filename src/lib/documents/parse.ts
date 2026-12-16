@@ -3,6 +3,7 @@ import mammoth from "mammoth";
 import "pdf-parse/worker"; // must load before pdf-parse so its worker is found on serverless hosts (Vercel)
 import { PDFParse } from "pdf-parse";
 import { getDocument, OPS, VerbosityLevel } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { BULLET, isHeading } from "@/lib/documents/structure";
 import { ApiError, LIMITS } from "@/lib/security/api";
 
 // Text extraction for uploaded CVs. Only text is extracted: no macros, scripts or
@@ -22,6 +23,29 @@ export function textWarnings(text: string): string[] {
   if (INJECTION.test(text))
     warnings.push("Some text looks like an instruction to an AI system. It will be treated only as CV content and never followed.");
   return warnings;
+}
+
+/** Join PDF lines that wrap inside a bullet back into one line. A line continues the bullet above it when it isn't a bullet
+ * or heading and either starts in lower case or follows a full-width line with no closing punctuation, so an entry such
+ * as "Teaching Assistant, Example University" after a short bullet stays its own line. */
+export function joinWrappedBullets(text: string): string {
+  const lines = text.split("\n");
+  const width = Math.max(60, ...lines.map((l) => l.trim().length)); // a wrapped line is near the page's full width; short documents don't set one
+  const out: string[] = [];
+  let inBullet = false;
+  let previous = "";
+  for (const line of lines) {
+    const t = line.trim();
+    const continues =
+      inBullet && t && !BULLET.test(line) && !isHeading(line) && (/^[a-z(]/.test(t) || (previous.length >= 0.75 * width && !/[.!?;:]$/.test(previous)));
+    if (continues) out[out.length - 1] += ` ${t}`;
+    else {
+      out.push(line);
+      inBullet = BULLET.test(line);
+    }
+    previous = t;
+  }
+  return out.join("\n");
 }
 
 function normalise(text: string): string {
@@ -154,6 +178,7 @@ export async function extractText(buf: Buffer, filename: string): Promise<Parsed
   const warnings = ["Check the extracted text carefully: columns, tables and formatting may not be preserved."];
   let raw: string;
   let hidden: string[] = [];
+  let isPdf = false;
 
   if (ext === "pdf") {
     if (buf.subarray(0, 5).toString("latin1") !== "%PDF-") throw new ApiError(415, "bad_signature", "This file is not a valid PDF.");
@@ -168,6 +193,7 @@ export async function extractText(buf: Buffer, filename: string): Promise<Parsed
     }
     // pdf-parse adds page separators such as "-- 1 of 2 --".
     raw = raw.replace(/^-- \d+ of \d+ --$/gm, "");
+    isPdf = true;
   } else if (ext === "docx") {
     if (buf.readUInt32LE(0) !== 0x04034b50) throw new ApiError(415, "bad_signature", "This file is not a valid DOCX document.");
     if (zipUncompressedSize(buf) > MAX_UNZIPPED_BYTES) throw new ApiError(413, "too_large", "This document expands to an unusually large size and was refused.");
@@ -187,7 +213,7 @@ export async function extractText(buf: Buffer, filename: string): Promise<Parsed
   // Hidden text (often keywords meant for automated screening) is removed here, so it never reaches the stored CV, the AI or the exports.
   const stripped = stripHidden(raw, hidden);
   if (stripped.warning) warnings.push(stripped.warning);
-  const text = normalise(stripped.text);
+  const text = normalise(isPdf ? joinWrappedBullets(normalise(stripped.text)) : stripped.text);
   if (text.replace(/\s/g, "").length < 30)
     throw new ApiError(422, "no_text", "No readable text was found. Scanned PDFs are not supported (no OCR). Please paste your CV text instead.");
   if (text.length > LIMITS.cvChars)

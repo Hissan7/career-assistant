@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { structureCv, extractRequirements } from "@/lib/documents/structure";
-import { checkedCoverage, combinedGrounding, editProblems, newFactCheck, removedFacts, structuralCheck } from "@/lib/workflows/grounding";
-import { fixture } from "../helpers";
+import { extractRequirements, renderCvText, structureCv } from "@/lib/documents/structure";
+import { CLAIM_WORD_LIST, checkedCoverage, combinedGrounding, editProblems, newFactCheck, removedFacts, structuralCheck } from "@/lib/workflows/grounding";
+import { joinWrappedBullets } from "@/lib/documents/parse";
+import { binaryFixture, fixture } from "../helpers";
 
 const cv = fixture("jane-doe-cv.txt");
+// A CV as a PDF reader returns it: wrapped bullets, YOLO and SVM wording, and a mixed-case skills heading.
+const wrappedCv = joinWrappedBullets(binaryFixture("wrapped-cv.txt").toString("utf8"));
 const sections = structureCv(cv);
 const requirements = extractRequirements(fixture("example-robotics-advert.txt"));
 const original = "Worked on a group project using python and machine learning to classify plant images";
@@ -100,13 +103,14 @@ describe("checkedCoverage", () => {
     { id: "header", title: "", blocks: [{ id: "h1", text: "Jane Doe, Python expert", bullet: false }] },
     { id: "s1", title: "Experience", blocks: [{ id: "b1", text: "Built a Python tool", bullet: true }] },
   ];
-  const reqs = ["r1", "r2", "r3"].map((id) => ({ id, text: "Python", importance: "required" as const, keywords: ["python"] }));
+  // Requirements the lexicon doesn't cover, so only the analysis's own evidence counts.
+  const reqs = ["r1", "r2", "r3"].map((id) => ({ id, text: "Building tools", importance: "required" as const, keywords: ["tool"] }));
 
   it("keeps exact quotes, downgrades unsupported claims and fills in missing requirements", () => {
     const out = checkedCoverage(
       [
         { requirementId: "r1", status: "evidenced", evidence: [{ blockId: "b1", quote: "Python tool" }], missingKeywords: [] },
-        { requirementId: "r2", status: "evidenced", evidence: [{ blockId: "h1", quote: "Python expert" }, { blockId: "b1", quote: "made up" }], missingKeywords: [] },
+        { requirementId: "r2", status: "evidenced", evidence: [{ blockId: "h1", quote: "Jane Doe" }, { blockId: "b1", quote: "made up" }], missingKeywords: [] },
         { requirementId: "unknown", status: "evidenced", evidence: [], missingKeywords: [] },
       ],
       sections,
@@ -117,6 +121,31 @@ describe("checkedCoverage", () => {
       ["r2", "not_evidenced", 0], // the header is never evidence, and invented quotes don't count
       ["r3", "not_evidenced", 0],
     ]);
+  });
+
+  it("counts specific techniques as evidence of the broader skill, whatever the analysis said", () => {
+    const cvSections = structureCv(wrappedCv);
+    const req = (id: string, text: string) => ({ id, text, importance: "required" as const, keywords: [text.toLowerCase()] });
+    const reqs = [req("cv", "Familiarity with computer vision"), req("ml", "Machine learning experience"), req("ros", "ROS 2")];
+    const notEvidenced = reqs.map((r) => ({ requirementId: r.id, status: "not_evidenced" as const, evidence: [], missingKeywords: r.keywords }));
+    const out = checkedCoverage(notEvidenced, cvSections, reqs);
+    expect(out.map((c) => [c.requirementId, c.status])).toEqual([["cv", "evidenced"], ["ml", "evidenced"], ["ros", "not_evidenced"]]);
+    expect(out[0].evidence[0].quote).toMatch(/^Built a real-time object detector with YOLOv11n .* precision on a test set$/); // the whole wrapped bullet
+    expect(out[1].evidence.some((e) => /SVM, LDA and logistic regression/.test(e.quote))).toBe(true);
+    expect(out[0].missingKeywords).toEqual([]);
+  });
+});
+
+describe("claim checks recognise techniques as the broader skill", () => {
+  const cvText = renderCvText(structureCv(wrappedCv));
+  it("doesn't call machine learning or computer vision new when the CV shows SVM or YOLO", () => {
+    expect(newFactCheck("Applied machine learning and computer vision to sensor data and road signs", cvText).reason).not.toMatch(/machine learning|computer vision/);
+    expect(newFactCheck("Applied machine learning to sensor data", "Compared two data sets").reason).toMatch(/machine learning/);
+  });
+
+  it("tells the letter writer to avoid every claim word, including diverse", () => {
+    expect(CLAIM_WORD_LIST).toEqual(expect.arrayContaining(["strong", "advanced", "demonstrated", "diverse"]));
+    expect(newFactCheck("Ran lab sessions for diverse students", cvText).reason).toBe("Adds details not found in the CV: diverse.");
   });
 });
 

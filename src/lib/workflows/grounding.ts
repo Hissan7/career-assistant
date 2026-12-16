@@ -14,9 +14,14 @@ const ALLOWED_NEW_WORDS = new Set(
 );
 const QUALIFICATION = /\b(phd|doctorate|dphil|msc|mba|ma|meng|beng|bsc|certified|certificate|certification|award(ed)?|first[- ]class|distinction|honours|chartered|professor|lecturer)\b/i;
 
-/** Words that claim a level of skill or praise. New ones are claims, not rewording. */
-const CLAIM_WORDS =
-  /^(proficient|proficiency|expert|expertise|extensive|extensively|advanced|strong|excellent|exceptional|outstanding|skilled|highly|fluent|senior|multidisciplinary|demonstrated|innovative|leading|world-class|renowned|cutting-edge|prestigious|national|nationally|international|internationally|global|regional|award-winning|prize-winning|winning|won|champion|champions|top|best|record|record-breaking|major|significant|successful|successfully|large-scale|pioneering)$/i;
+/** Words that claim a level of skill or praise. New ones are claims, not rewording. The letter writer is told to avoid them too. */
+export const CLAIM_WORD_LIST = [
+  "proficient", "proficiency", "expert", "expertise", "extensive", "extensively", "advanced", "strong", "excellent", "exceptional", "outstanding", "skilled",
+  "highly", "fluent", "senior", "multidisciplinary", "demonstrated", "innovative", "leading", "world-class", "renowned", "cutting-edge", "prestigious", "diverse",
+  "national", "nationally", "international", "internationally", "global", "regional", "award-winning", "prize-winning", "winning", "won", "champion", "champions",
+  "top", "best", "record", "record-breaking", "major", "significant", "successful", "successfully", "large-scale", "pioneering",
+];
+const CLAIM_WORDS = new RegExp(`^(${CLAIM_WORD_LIST.join("|")})$`, "i");
 
 /** Number words, compared by value so "four" and "4" are the same fact. */
 const NUMBER_WORDS = new Map(
@@ -174,14 +179,35 @@ export function combinedGrounding(fromProvider: GroundingResult, suggestedText: 
   };
 }
 
-/** Keep only coverage the CV supports: one entry per known requirement, quotes copied exactly from non-header lines. */
+const RANK = { not_evidenced: 0, partial: 1, evidenced: 2 } as const;
+
+/** The rule-based evidence decision, shared by every step: a requirement's specific skills (from the lexicon, synonyms and
+ * techniques included) each found in a CV line. Null when it names none, or none is found, so the analysis decides. */
+export function ruleEvidence(req: Requirement, lines: { id: string; text: string }[]): Pick<Coverage, "status" | "evidence"> | null {
+  const skills = skillsIn([req.text, ...req.keywords].join(" ")).filter((k) => !k.soft);
+  const hits = skills.map((k) => lines.filter((l) => k.patterns.some((p) => p.test(l.text))));
+  const found = hits.filter((h) => h.length).length;
+  if (!found) return null;
+  const evidence = [...new Map(hits.flat().map((l) => [l.id, { blockId: l.id, quote: l.text }])).values()].slice(0, 5);
+  return { status: found === skills.length ? "evidenced" : "partial", evidence };
+}
+
+/** Keep only coverage the CV supports: one entry per known requirement, quotes copied exactly from non-header lines.
+ * The rule-based decision is a floor, so a line the claim checks count as evidence (YOLO for computer vision) is never "not evidenced" here. */
 export function checkedCoverage(proposed: Coverage[], sections: CvSection[], requirements: Requirement[]): Coverage[] {
-  const blocks = new Map(allBlocks(sections).filter((b) => b.sectionId !== "header").map((b) => [b.id, b.text]));
+  const lines = allBlocks(sections).filter((b) => b.sectionId !== "header");
+  const blocks = new Map(lines.map((b) => [b.id, b.text]));
   return requirements.map((req) => {
     const c = proposed.find((x) => x.requirementId === req.id);
-    const evidence = (c?.evidence ?? []).filter((e) => blocks.get(e.blockId)?.includes(e.quote)).slice(0, 5);
+    let evidence = (c?.evidence ?? []).filter((e) => blocks.get(e.blockId)?.includes(e.quote)).slice(0, 5);
     // A claim of evidence with no valid quote is not evidence.
-    const status = c && (evidence.length || c.status === "not_evidenced") ? c.status : "not_evidenced";
-    return { requirementId: req.id, status, evidence, missingKeywords: c?.missingKeywords ?? req.keywords };
+    let status = c && (evidence.length || c.status === "not_evidenced") ? c.status : "not_evidenced";
+    const rule = ruleEvidence(req, lines);
+    if (rule && RANK[rule.status] > RANK[status]) {
+      status = rule.status;
+      evidence = [...evidence, ...rule.evidence.filter((e) => !evidence.some((x) => x.blockId === e.blockId))].slice(0, 5);
+    }
+    const missingKeywords = status === "evidenced" ? [] : (c?.missingKeywords ?? req.keywords);
+    return { requirementId: req.id, status, evidence, missingKeywords };
   });
 }

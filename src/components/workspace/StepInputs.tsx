@@ -44,9 +44,11 @@ export function StepInputs({ state, setState, goTo, chatLive, aiLive }: StepProp
 
   const loadSample = () =>
     sample.run(async () => {
-      const s = await api<{ cvText: string; jobAdvert: string }>("/api/sample");
+      const s = await api<{ cvText: string; jobAdvert: string; details: { company: string; role: string; applicationType: (typeof TYPES)[number][0] } }>("/api/sample");
       setCvText(s.cvText);
       setJobAdvert(s.jobAdvert);
+      // The advert names the sample company and role, so fill them unless the user typed their own.
+      setDetails((d) => (d.company.trim() || d.role.trim() ? d : { ...d, company: s.details.company, role: s.details.role, applicationType: s.details.applicationType }));
     });
 
   useEffect(() => {
@@ -170,7 +172,7 @@ export function StepInputs({ state, setState, goTo, chatLive, aiLive }: StepProp
             />
           </label>
           <Button variant="ghost" size="sm" onClick={loadSample} pending={sample.pending}>
-            Use the fictional sample CV and advert
+            Use the fictional sample CV, advert, company and role
           </Button>
         </div>
         {upload.error && (

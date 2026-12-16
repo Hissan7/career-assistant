@@ -1,4 +1,5 @@
 import { buildChecklist } from "@/lib/workflows/checklist";
+import { stripIdTags } from "@/lib/workflows/stages";
 import type { CompanyInsights } from "@/lib/ai/schemas";
 import { isActionRequest } from "@/lib/ai/guards";
 import { describe, expect, it } from "vitest";
@@ -87,5 +88,16 @@ describe("buildChecklist", () => {
     const texts = buildChecklist({ insights, gaps: [], selectedIds: [], goals: "", deadline: null, checkedIds: [] }).map((i) => i.text);
     expect(texts).toContain("Prepare for: Online tests");
     expect(texts.some((t) => /offer/i.test(t))).toBe(false);
+  });
+});
+
+describe("stripIdTags", () => {
+  const ids = new Set(["education-1", "projects-2", "skills-1", "r3"]);
+  it("removes the app's line and requirement ids from a letter", () => {
+    expect(stripIdTags("I studied AI (education-1). I built a robot arm (projects-2, skills-1) and met r3 [r3].", ids)).toBe("I studied AI. I built a robot arm and met r3.");
+  });
+  it("keeps ordinary brackets and placeholders", () => {
+    const text = "I graduated (2024) from KCL (King's). [Why you want to join Example Robotics Ltd, in your own words] (projects-9)";
+    expect(stripIdTags(text, ids)).toBe(text);
   });
 });
